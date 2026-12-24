@@ -1,0 +1,170 @@
+const el = (id) => document.getElementById(id);
+
+let ws = null;
+let waitingForTest = false;
+let pendingKey = "";
+
+const I18N = {
+  ar: {
+    title: "أهلاً بك في OpenDive",
+    subtitle: "أضف مفتاح Gemini API مرة واحدة فقط، وبعدها يعمل التطبيق فوراً تماماً مثل Skydive.",
+    keyLabel: "مفتاح Gemini API",
+    getKey: "احصل على مفتاح مجاني ↗",
+    langLabel: "اللغة",
+    modelLabel: "النموذج",
+    autoStart: "الاتصال وبدء الاستماع تلقائياً بمجرد فتح البرنامج",
+    boot: "تشغيل OpenDive تلقائياً مع بدء تشغيل Windows",
+    launch: "تحقق وابدأ OpenDive",
+    checking: "جارٍ التحقق من المفتاح...",
+    empty: "يرجى لصق مفتاح Gemini API أولاً.",
+    ok: "تم التحقق! جارٍ تشغيل OpenDive...",
+    fail: "المفتاح غير صحيح أو فشل الاتصال: ",
+    privacy: "🔒 يُحفظ المفتاح محلياً على جهازك فقط. لا يتم حفظ أي صور شاشة أو تسجيل صوتي.",
+    connecting: "جارٍ تشغيل المحرك الخلفي...",
+  },
+  en: {
+    title: "Welcome to OpenDive",
+    subtitle: "Add your Gemini API key once, and it launches directly into the live Skydive experience every time.",
+    keyLabel: "Gemini API Key",
+    getKey: "Get a free key ↗",
+    langLabel: "Language",
+    modelLabel: "Model",
+    autoStart: "Connect & start listening automatically on launch",
+    boot: "Launch OpenDive automatically when Windows starts",
+    launch: "Verify & Start OpenDive",
+    checking: "Verifying API key...",
+    empty: "Please paste your Gemini API key first.",
+    ok: "Verified! Launching OpenDive...",
+    fail: "Invalid key or connection failed: ",
+    privacy: "🔒 Your key stays local on your PC. Zero screenshots or audio are saved.",
+    connecting: "Starting local engine...",
+  },
+};
+
+function t(key) {
+  const lang = el("langSelect").value === "en" ? "en" : "ar";
+  return I18N[lang][key] || I18N.ar[key];
+}
+
+function applyLang() {
+  const isAr = el("langSelect").value !== "en";
+  document.documentElement.lang = isAr ? "ar" : "en";
+  document.documentElement.dir = isAr ? "rtl" : "ltr";
+  el("title").textContent = t("title");
+  el("subtitle").textContent = t("subtitle");
+  el("keyLabel").textContent = t("keyLabel");
+  el("getKeyLink").textContent = t("getKey");
+  el("langLabel").textContent = t("langLabel");
+  el("modelLabel").textContent = t("modelLabel");
+  el("autoStartLabel").textContent = t("autoStart");
+  el("launchOnBootLabel").textContent = t("boot");
+  el("launchText").textContent = waitingForTest ? t("checking") : t("launch");
+  el("privacyNote").textContent = t("privacy");
+}
+
+function setStatus(msg, kind = "") {
+  const s = el("statusMsg");
+  s.textContent = msg;
+  s.className = `status-msg ${kind}`;
+}
+
+function send(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(obj));
+    return true;
+  }
+  return false;
+}
+
+async function connectWS() {
+  const url = await window.opendive.getBackendUrl();
+  ws = new WebSocket(url);
+
+  ws.onopen = () => {
+    setStatus("");
+    el("launchBtn").disabled = false;
+  };
+
+  ws.onmessage = (evt) => {
+    let msg;
+    try {
+      msg = JSON.parse(evt.data);
+    } catch {
+      return;
+    }
+
+    if (msg.type === "api_key_test" && waitingForTest) {
+      waitingForTest = false;
+      if (msg.ok) {
+        setStatus(t("ok"), "ok");
+        const autoStart = el("autoStartCheck").checked;
+        const launchOnBoot = el("launchOnBootCheck").checked;
+        send({
+          cmd: "update_settings",
+          patch: {
+            gemini_api_key: pendingKey,
+            language: el("langSelect").value,
+            model: el("modelSelect").value,
+            auto_start_session: autoStart,
+            launch_on_boot: launchOnBoot,
+            onboarding_done: true,
+          },
+        });
+        window.opendive.setLaunchOnBoot(launchOnBoot);
+        setTimeout(() => {
+          window.opendive.completeOnboarding({ autoStart });
+        }, 450);
+      } else {
+        el("launchBtn").disabled = false;
+        el("launchText").textContent = t("launch");
+        setStatus(t("fail") + (msg.error || ""), "err");
+      }
+    }
+  };
+
+  ws.onclose = () => {
+    setTimeout(connectWS, 1000);
+  };
+}
+
+function submitKey() {
+  const key = el("apiKeyInput").value.trim();
+  if (!key || key === "your_gemini_api_key_here") {
+    setStatus(t("empty"), "err");
+    el("apiKeyInput").focus();
+    return;
+  }
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    setStatus(t("connecting"), "");
+    return;
+  }
+  pendingKey = key;
+  waitingForTest = true;
+  el("launchBtn").disabled = true;
+  el("launchText").textContent = t("checking");
+  setStatus(t("checking"));
+  send({ cmd: "test_api_key", api_key: key });
+}
+
+el("launchBtn").addEventListener("click", submitKey);
+el("apiKeyInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    submitKey();
+  }
+});
+el("toggleVisBtn").addEventListener("click", () => {
+  const inp = el("apiKeyInput");
+  inp.type = inp.type === "password" ? "text" : "password";
+});
+el("langSelect").addEventListener("change", applyLang);
+el("getKeyLink").addEventListener("click", (e) => {
+  e.preventDefault();
+  window.opendive.openExternal("https://aistudio.google.com/apikey");
+});
+el("closeBtn").addEventListener("click", () => window.opendive.quitApp());
+
+applyLang();
+setStatus(t("connecting"));
+el("launchBtn").disabled = true;
+connectWS();

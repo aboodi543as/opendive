@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenDive</title>
+  <link rel="stylesheet" href="bar.css" />
+</head>
+<body>
+  <div id="app" class="pill-shell" data-state="idle">
+    <!-- Top Main Floating Pill -->
+    <div class="pill-main">
+      <!-- Drag / Brand Orb -->
+      <div class="drag-handle" id="dragHandle" title="OpenDive (اسحب للتحريك)">
+        <div class="orb" id="orb">
+          <span class="orb-core"></span>
+        </div>
+        <div class="waveform" id="waveform" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+
+      <!-- Unified input & live status -->
+      <div class="center-col">
+        <div class="input-row">
+          <input
+            id="promptInput"
+            type="text"
+            autocomplete="off"
+            placeholder="تحدث أو اكتب ما تريده... (Ctrl+D للتبديل)"
+          />
+          <button id="sendBtn" class="icon-btn send-btn" title="إرسال">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+          </button>
+        </div>
+        <div class="meta-row">
+          <span id="statusDot" class="status-dot"></span>
+          <span id="statusText" class="status-text">جاهز — Ctrl+Space</span>
+          <span class="badge" id="speedBadge">Default · Balanced</span>
+          <span class="badge badge-usage" id="usageBadge">0m</span>
+        </div>
+      </div>
+
+      <!-- Action controls -->
+      <div class="actions">
+        <button id="micBtn" class="icon-btn" title="تفعيل/كتم المايك (Ctrl+D)">
+          <svg id="micOnIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="2" width="6" height="12" rx="3" />
+            <path d="M5 10a7 7 0 0 0 14 0M12 17v4M9 21h6" />
+          </svg>
+          <svg id="micOffIcon" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="2" y1="2" x2="22" y2="22" />
+            <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6" />
+            <path d="M17 16.95A7 7 0 0 1 5 12v-2M12 19v3M8 22h8" />
+          </svg>
+        </button>
+
+        <button id="startStopBtn" class="icon-btn primary-btn" title="بدء / إيقاف">
+          <svg id="playIcon" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M8 5.5v13l11-6.5z" />
+          </svg>
+          <svg id="stopIcon" class="hidden" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6" y="6" width="12" height="12" rx="2.5" />
+          </svg>
+        </button>
+
+        <button id="clearBtn" class="icon-btn" title="مسح الإرشادات">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
+          </svg>
+        </button>
+
+        <button id="settingsBtn" class="icon-btn" title="الإعدادات">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+
+        <button id="minBtn" class="icon-btn min-btn" title="إخفاء">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M18 6L6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Compact Mode + Quick Snap Strip -->
+    <div class="sub-strip">
+      <div class="mode-pills" role="group" aria-label="Mode">
+        <button class="mode-pill active" data-mode="auto" id="modeAuto">تلقائي</button>
+        <button class="mode-pill" data-mode="guide" id="modeGuide">إرشاد فقط</button>
+        <button class="mode-pill" data-mode="act" id="modeAct">تحكم كامل</button>
+      </div>
+      <div class="quick-links">
+        <button class="mini-btn" id="resumeBtn" style="display:none">استئناف</button>
+        <button class="mini-btn" id="demoBtn" title="تجربة طبقة الإرشاد">تجربة</button>
+        <span class="snap-dots" title="موقع الشريط">
+          <button class="snap-dot" data-snap="top-right" title="يمين"></button>
+          <button class="snap-dot" data-snap="top-center" title="وسط"></button>
+          <button class="snap-dot" data-snap="top-left" title="يسار"></button>
+        </span>
+      </div>
+    </div>
+
+    <!-- Live Transcript Drawer -->
+    <div id="transcriptCard" class="drawer transcript-card hidden">
+      <span id="transcriptRole" class="tx-role">OpenDive</span>
+      <span id="transcriptText" class="tx-text"></span>
+    </div>
+
+    <!-- Risky Action Review Card (countdown safety pause) -->
+    <div id="confirmCard" class="drawer confirm-card hidden">
+      <div class="confirm-head">
+        <span class="confirm-title" id="confirmTitle">تأكيد إجراء حساس</span>
+        <span class="confirm-timer" id="confirmTimer">6s</span>
+      </div>
+      <div class="confirm-reason" id="confirmReason"></div>
+      <div class="confirm-bar"><div id="confirmProgress" class="confirm-progress"></div></div>
+      <div class="confirm-actions">
+        <button id="approveBtn" class="btn-approve">موافق</button>
+        <button id="cancelActionBtn" class="btn-cancel">إلغاء</button>
+      </div>
+    </div>
+
+    <!-- Usage Allowance Notice Toast -->
+    <div id="usageCard" class="drawer usage-card hidden">
+      <div class="usage-text" id="usageNoticeText"></div>
+      <div class="usage-actions">
+        <button id="usageContinueBtn" class="btn-approve hidden">متابعة</button>
+        <button id="usageDismissBtn" class="btn-cancel">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="bar.js"></script>
+</body>
+</html>

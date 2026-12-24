@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenDive — الإعدادات</title>
+  <link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="brand">
+        <div class="brand-orb"></div>
+        <div>
+          <h1>OpenDive</h1>
+          <p id="subtitle">بديل مفتوح لـ Skydive على Windows — يعمل عبر Gemini Live API</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <select id="languageSelect" class="select-sm">
+          <option value="ar">العربية</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+    </header>
+
+    <div class="privacy-banner" id="privacyBanner">
+      🔒 <strong>خصوصيتك أولاً:</strong> لا يتم حفظ أي لقطات شاشة أو فيديو أو صوت ميكروفون على جهازك مطلقاً. يتم البث في الذاكرة فقط (RAM) مباشرة إلى مفتاح Gemini API الخاص بك.
+    </div>
+
+    <!-- API & Model -->
+    <section class="card">
+      <h2 id="secApi">Gemini Live API والنموذج</h2>
+      <div class="field">
+        <label for="apiKeyInput">مفتاح Gemini API</label>
+        <div class="row-inline">
+          <input id="apiKeyInput" type="password" placeholder="AIza..." />
+          <button id="testKeyBtn" class="btn-secondary">اختبار المفتاح</button>
+          <button id="clearKeyBtn" class="btn-ghost" title="مسح المفتاح">مسح</button>
+        </div>
+        <div class="hint-row">
+          <span id="keyStatus" class="hint"></span>
+          <a href="#" id="getApiKeyLink">احصل على مفتاح مجاني من Google AI Studio ↗</a>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="modelSelect">النموذج (Model)</label>
+          <select id="modelSelect">
+            <option value="gemini-live-1">gemini-live-1 (الأحدث والموصى به)</option>
+            <option value="gemini-4-live">gemini-4-live (دعم Thinking Level)</option>
+            <option value="gemini-3.8-live">gemini-3.8-live</option>
+            <option value="gemini-2.5-flash-native-audio-preview-12-2025">gemini-2.5-flash-native-audio</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="voiceSelect">الصوت (Voice)</label>
+          <select id="voiceSelect">
+            <option value="Aoede">Aoede</option>
+            <option value="Puck">Puck</option>
+            <option value="Charon">Charon</option>
+            <option value="Kore">Kore</option>
+            <option value="Fenrir">Fenrir</option>
+            <option value="Leda">Leda</option>
+            <option value="Zephyr">Zephyr</option>
+            <option value="Orus">Orus</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dual Speed Settings (exact Skydive separation) -->
+    <section class="card">
+      <h2>إعدادات السرعة المزدوجة (مثل Skydive)</h2>
+      <div class="grid-2">
+        <div class="field">
+          <label for="modelSpeedSelect">سرعة تفكير النموذج (Model Speed)</label>
+          <select id="modelSpeedSelect">
+            <option value="default">Default — متوازن وسريع</option>
+            <option value="fastest">Fastest — أقصى سرعة استجابة (Minimal)</option>
+            <option value="deep">Deep — تفكير أعمق للمهام المعقدة</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="actionSpeedSelect">سرعة حركة الماوس والكتابة (Action Speed)</label>
+          <select id="actionSpeedSelect">
+            <option value="deliberate">Deliberate — بطيئة وواضحة للمتابعة</option>
+            <option value="balanced">Balanced — متوازنة (افتراضي)</option>
+            <option value="fast">Fast — سريعة جداً</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <!-- Custom Instructions -->
+    <section class="card">
+      <h2>التعليمات المخصصة (Custom Instructions)</h2>
+      <div class="field">
+        <textarea
+          id="customInstructions"
+          rows="3"
+          placeholder="مثال: استخدم متصفح Chrome دائماً، واحفظ الملفات في مجلد التقارير على سطح المكتب، ورد باللهجة السعودية باختصار."
+        ></textarea>
+      </div>
+    </section>
+
+    <!-- Hotkeys, Monitor & Audio -->
+    <section class="card">
+      <h2>الاختصارات والشاشة والصوت</h2>
+      <div class="grid-2">
+        <div class="field">
+          <label for="hotkeyInput">اختصار فتح/إخفاء OpenDive</label>
+          <input id="hotkeyInput" type="text" placeholder="Control+Space" />
+        </div>
+        <div class="field">
+          <label for="voiceHotkeyInput">اختصار التبديل بين الصوت والكتابة</label>
+          <input id="voiceHotkeyInput" type="text" placeholder="Control+D" />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="monitorSelect">الشاشة المراقبة</label>
+          <select id="monitorSelect"></select>
+        </div>
+        <div class="field">
+          <label for="fpsSelect">معدل إطارات البث المباشر</label>
+          <select id="fpsSelect">
+            <option value="1">1 FPS (الأسرع — الأقصى لـ Gemini Live)</option>
+            <option value="0.5">0.5 FPS (توفير في الاستهلاك)</option>
+            <option value="0.25">0.25 FPS (اقتصادي جداً)</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="micSelect">الميكروفون</label>
+          <select id="micSelect"></select>
+        </div>
+        <div class="field">
+          <label for="speakerSelect">السماعة</label>
+          <select id="speakerSelect"></select>
+        </div>
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" id="echoGuardCheck" />
+        <span>حماية من الصدى (Echo Guard — يقلل حساسية المايك أثناء حديث OpenDive بدون سماعات)</span>
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" id="autoStartSessionCheck" />
+        <span>الاتصال وبدء الاستماع تلقائياً بمجرد فتح البرنامج (مثل Skydive)</span>
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" id="launchOnBootCheck" />
+        <span>تشغيل OpenDive تلقائياً مع بدء تشغيل Windows</span>
+      </label>
+    </section>
+
+    <!-- Safety Guardrails -->
+    <section class="card">
+      <h2>الأمان والمراجعة البشرية</h2>
+      <label class="checkbox-row">
+        <input type="checkbox" id="pauseOnUserCheck" />
+        <span>إيقاف الوكيل مؤقتاً فوراً عند تحريك الماوس أو الكتابة (تحكمك أولاً دائماً)</span>
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" id="confirmRiskyCheck" />
+        <span>طلب تأكيد مع عدّاد تنازلي قبل الإجراءات الحساسة (حذف، إرسال، شراء، PowerShell)</span>
+      </label>
+      <div class="field">
+        <label for="countdownInput">مدة العدّاد التنازلي قبل إلغاء الإجراء تلقائياً (ثواني)</label>
+        <input id="countdownInput" type="number" min="2" max="30" value="6" />
+      </div>
+      <div class="hint">لإيقاف المهمة فوراً في أي لحظة: اضغط <code>Esc</code> مرتين خلال ثانية واحدة.</div>
+    </section>
+
+    <!-- Usage Limits & Notices -->
+    <section class="card">
+      <h2>حدود الاستخدام الأسبوعية والتنبيهات</h2>
+      <div class="grid-2">
+        <div class="field">
+          <label for="weeklyLimitInput">الحد الأسبوعي (دقائق)</label>
+          <input id="weeklyLimitInput" type="number" min="10" max="10080" value="300" />
+        </div>
+        <div class="field">
+          <label>الاستهلاك الحالي هذا الأسبوع</label>
+          <div class="row-inline">
+            <span id="usageReadout" class="usage-pill">0 / 300 دقيقة (0%)</span>
+            <button id="resetUsageBtn" class="btn-ghost">تصفير</button>
+          </div>
+        </div>
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" id="usageNoticesCheck" />
+        <span>إظهار تنبيهات الاستهلاك عند 10%, 20%, 30%, 40%...</span>
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" id="pauseHalfCheck" />
+        <span>إيقاف الجلسة مؤقتاً عند بلوغ 50% من الحد الأسبوعي للسؤال قبل المتابعة</span>
+      </label>
+    </section>
+
+    <footer class="footer">
+      <div class="footer-left">
+        <button id="demoOverlayBtn" class="btn-secondary">تجربة طبقة الإرشاد</button>
+        <button id="quitAppBtn" class="btn-danger">إغلاق OpenDive نهائياً</button>
+      </div>
+      <div class="footer-right">
+        <span id="saveToast" class="save-toast"></span>
+        <button id="saveBtn" class="btn-primary">حفظ الإعدادات</button>
+      </div>
+    </footer>
+  </div>
+
+  <script src="settings.js"></script>
+</body>
+</html>

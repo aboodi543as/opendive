@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+.env
+node_modules/
+dist/
+build/pyi_work/
+electron/resources/backend/
+*.log
+.DS_Store
+Thumbs.db

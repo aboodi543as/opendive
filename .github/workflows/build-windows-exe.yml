@@ -1,0 +1,54 @@
+name: Build OpenDive Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    tags: [ "v*" ]
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: electron/package.json
+
+      - name: Install Python dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt pyinstaller
+
+      - name: Bundle Python backend into opendive-backend.exe
+        run: |
+          New-Item -ItemType Directory -Force -Path electron/resources/backend | Out-Null
+          pyinstaller --clean --noconfirm --distpath electron/resources/backend --workpath build/pyi_work build/opendive-backend.spec
+
+      - name: Install Electron dependencies & build EXE
+        working-directory: electron
+        run: |
+          npm install
+          npm run dist:win
+
+      - name: Upload Windows EXE artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenDive-Windows-EXE
+          path: |
+            dist/OpenDive.exe
+            dist/OpenDive-*.exe
+          if-no-files-found: error

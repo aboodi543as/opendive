@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مرحباً بك في OpenDive</title>
+  <link rel="stylesheet" href="setup.css" />
+</head>
+<body>
+  <div class="window-drag">
+    <span class="mini-brand">OpenDive</span>
+    <button id="closeBtn" class="win-close" title="إغلاق">×</button>
+  </div>
+
+  <div class="wizard">
+    <div class="hero">
+      <div class="orb-wrap">
+        <div class="orb"></div>
+      </div>
+      <h1 id="title">أهلاً بك في OpenDive</h1>
+      <p id="subtitle">أضف مفتاح Gemini API مرة واحدة فقط، وبعدها يعمل التطبيق فوراً تماماً مثل Skydive.</p>
+    </div>
+
+    <div class="card">
+      <div class="label-row">
+        <label for="apiKeyInput" id="keyLabel">مفتاح Gemini API</label>
+        <a href="#" id="getKeyLink">احصل على مفتاح مجاني ↗</a>
+      </div>
+      <div class="key-row">
+        <input
+          id="apiKeyInput"
+          type="password"
+          placeholder="AIzaSy..."
+          autocomplete="off"
+          autofocus
+        />
+        <button id="toggleVisBtn" class="icon-toggle" title="إظهار/إخفاء">👁</button>
+      </div>
+      <div id="statusMsg" class="status-msg"></div>
+
+      <div class="options-grid">
+        <div class="field">
+          <label for="langSelect" id="langLabel">اللغة</label>
+          <select id="langSelect">
+            <option value="ar">العربية</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="modelSelect" id="modelLabel">النموذج</label>
+          <select id="modelSelect">
+            <option value="gemini-live-1">gemini-live-1 (الأسرع والأحدث)</option>
+            <option value="gemini-4-live">gemini-4-live</option>
+            <option value="gemini-3.8-live">gemini-3.8-live</option>
+            <option value="gemini-2.5-flash-native-audio-preview-12-2025">gemini-2.5-flash-native-audio</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="features-strip">
+        <div class="feat">
+          <span class="feat-dot"></span>
+          <span id="f1">فتح فوري بـ <code>Ctrl+Space</code></span>
+        </div>
+        <div class="feat">
+          <span class="feat-dot"></span>
+          <span id="f2">تبديل صوت/كتابة <code>Ctrl+D</code></span>
+        </div>
+        <div class="feat">
+          <span class="feat-dot"></span>
+          <span id="f3">إيقاف طوارئ <code>Esc × 2</code></span>
+        </div>
+      </div>
+
+      <label class="checkbox-row">
+        <input type="checkbox" id="autoStartCheck" checked />
+        <span id="autoStartLabel">الاتصال وبدء الاستماع تلقائياً بمجرد فتح البرنامج</span>
+      </label>
+
+      <label class="checkbox-row">
+        <input type="checkbox" id="launchOnBootCheck" />
+        <span id="launchOnBootLabel">تشغيل OpenDive تلقائياً مع بدء تشغيل Windows</span>
+      </label>
+
+      <button id="launchBtn" class="btn-launch">
+        <span id="launchText">تحقق وابدأ OpenDive</span>
+      </button>
+    </div>
+
+    <div class="footer-note" id="privacyNote">
+      🔒 يُحفظ المفتاح محلياً على جهازك فقط. لا يتم حفظ أي صور شاشة أو تسجيل صوتي.
+    </div>
+  </div>
+
+  <script src="setup.js"></script>
+</body>
+</html>
