@@ -1,0 +1,60 @@
+name: Publish Release v1.0.0
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Actions run ID containing OpenDive-Windows-EXE artifact"
+        required: true
+        default: "51609989122"
+      tag:
+        description: "Release tag name"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built EXE artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release-assets
+          gh run download "${{ github.event.inputs.run_id }}" -R "${{ github.repository }}" -n OpenDive-Windows-EXE -D release-assets
+          ls -lh release-assets
+
+      - name: Create GitHub Release with EXEs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat <<'EOF' > notes.md
+          ## OpenDive v1.0.0
+
+          بديل مفتوح لـ **OpenAI Skydive** على **Windows** يعمل عبر **Google Gemini Live API**.
+
+          ### الملفات المرفقة
+          - **`OpenDive.exe`** (~124 MB): نسخة محمولة (Portable) تعمل مباشرة بنقرة مزدوجة بدون تثبيت.
+          - **`OpenDive-1.0.0-Setup.exe`** (~124 MB): مثبّت Windows كامل مع اختصار على سطح المكتب وقائمة ابدأ.
+
+          *(لا تحتاج تثبيت Python أو Node.js.)*
+
+          ### طريقة التشغيل
+          1. حمّل إحدى النسختين وشغّلها (إن ظهرت رسالة Windows SmartScreen اضغط **More info → Run anyway**).
+          2. عند **أول تشغيل فقط**: ستفتح لك شاشة الترحيب وتطلب **مفتاح Gemini API** من [Google AI Studio](https://aistudio.google.com/apikey) ثم اضغط **تحقق وابدأ OpenDive**.
+          3. بعدها سيعمل مباشرةً في كل تشغيل مثل **Skydive**!
+
+          ### الاختصارات
+          - `Ctrl + Space`: إظهار / إخفاء الشريط العائم من أي برنامج.
+          - `Ctrl + D`: التبديل السريع بين الصوت والكتابة.
+          - `Esc × 2`: إيقاف المهمة فوراً ومسح الإرشادات (أو حرّك الماوس للإيقاف المؤقت).
+          EOF
+          gh release create "${{ github.event.inputs.tag }}" -R "${{ github.repository }}" \
+            release-assets/OpenDive.exe \
+            release-assets/OpenDive-1.0.0-Setup.exe \
+            --title "OpenDive ${{ github.event.inputs.tag }} — Windows (Skydive-style AI Desktop Agent)" \
+            --notes-file notes.md
