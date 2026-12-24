@@ -3,7 +3,7 @@ chcp 65001 >nul
 echo ========================================================
 echo   OpenDive Standalone Windows .exe Builder
 echo   Outputs: dist\OpenDive.exe (Portable)
-echo            dist\OpenDive-1.0.0-nsis.exe (Installer)
+echo            dist\OpenDive-1.0.0-Setup.exe (Installer)
 echo ========================================================
 echo.
 
@@ -70,7 +70,7 @@ echo.
 echo ========================================================
 echo   [DONE] Build complete! Check the "dist" folder:
 echo     - dist\OpenDive.exe              (Single Portable EXE)
-echo     - dist\OpenDive-1.0.0-nsis.exe   (Windows Installer)
+echo     - dist\OpenDive-1.0.0-Setup.exe  (Windows Installer)
 echo ========================================================
 explorer dist
 pause

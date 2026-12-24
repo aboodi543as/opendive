@@ -25,7 +25,7 @@
 1. شغّل **`build-exe.bat`** (يتطلب Python وNode.js على جهاز البناء فقط — أما المستخدم النهائي فلا يحتاج أي شيء!).
 2. سينتج لك في مجلد `dist/`:
    - **`OpenDive.exe`**: ملف واحد محمول (Portable) تعمل عليه مباشرة بدون تثبيت.
-   - **`OpenDive-1.0.0-nsis.exe`**: مثبت Windows كامل مع اختصار على سطح المكتب وقائمة ابدأ.
+   - **`OpenDive-1.0.0-Setup.exe`**: مثبت Windows كامل مع اختصار على سطح المكتب وقائمة ابدأ.
 
 ### الطريقة 2: بناء تلقائي عبر GitHub Actions (بدون تثبيت أي أدوات)
 ارفع المجلد إلى مستودع GitHub خاص بك، وسيقوم ملف [build-windows-exe.yml](.github/workflows/build-windows-exe.yml) ببناء `OpenDive.exe` تلقائياً على خادم Windows وتوفير رابط تحميله مباشرة من تبويب **Actions → Artifacts**.
