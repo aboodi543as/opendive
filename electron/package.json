@@ -1,8 +1,8 @@
 {
-  "name": "opendive",
-  "version": "1.0.0",
-  "description": "OpenDive — Real-time Windows voice & vision desktop agent inspired by OpenAI Skydive, powered by Gemini Live API",
-  "author": "OpenDive",
+  "name": "aboodi",
+  "version": "2.0.0",
+  "description": "aboodi — Real-time Windows voice & vision desktop agent (assistant: Rosy / روزي), powered by Gemini Live API",
+  "author": "aboodi",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -16,8 +16,8 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "com.opendive.desktop",
-    "productName": "OpenDive",
+    "appId": "com.aboodi.desktop",
+    "productName": "aboodi",
     "asar": true,
     "directories": {
       "output": "../dist",
@@ -53,19 +53,19 @@
       ]
     },
     "nsis": {
-      "artifactName": "${productName}-${version}-Setup.${ext}",
+      "artifactName": "aboodi-${version}-Setup.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "OpenDive",
+      "shortcutName": "aboodi",
       "runAfterFinish": true,
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico"
     },
     "portable": {
-      "artifactName": "OpenDive.exe"
+      "artifactName": "aboodi.exe"
     }
   }
 }

@@ -43,8 +43,16 @@ function createCloseBtn(id) {
   return btn;
 }
 
-function addMark(item) {
+function syncBounds(bounds) {
+  if (bounds && typeof bounds.width === "number" && bounds.width > 0) {
+    window.opendive.setOverlayBounds(bounds);
+  }
+}
+
+function addMark(item, bounds) {
   if (!item || !item.id) return;
+  syncBounds(bounds);
+  window.opendive.raiseOverlay();
   removeMark(item.id);
 
   if (item.kind === "pointer") {
@@ -101,7 +109,10 @@ function addMark(item) {
   if (item.kind === "circle") {
     const dx = Math.abs((item.x2 ?? item.x + 6) - item.x);
     const dy = Math.abs((item.y2 ?? item.y + 6) - item.y);
-    const diameter = Math.max(48, Math.hypot(dx * window.innerWidth / 100, dy * window.innerHeight / 100) * 1.4);
+    const diameter = Math.max(
+      54,
+      Math.hypot((dx * window.innerWidth) / 100, (dy * window.innerHeight) / 100) * 1.4
+    );
 
     const el = document.createElement("div");
     el.className = "mark-circle";
@@ -115,7 +126,7 @@ function addMark(item) {
       const lbl = document.createElement("div");
       lbl.className = "mark-label";
       lbl.style.position = "absolute";
-      lbl.style.bottom = "-30px";
+      lbl.style.bottom = "-32px";
       lbl.style.left = "50%";
       lbl.style.transform = "translateX(-50%)";
       lbl.textContent = item.label;
@@ -153,13 +164,24 @@ function addMark(item) {
     defs.appendChild(marker);
     g.appendChild(defs);
 
+    // High-contrast dark halo under bright arrow
+    const halo = document.createElementNS(ns, "line");
+    halo.setAttribute("x1", x1);
+    halo.setAttribute("y1", y1);
+    halo.setAttribute("x2", x2);
+    halo.setAttribute("y2", y2);
+    halo.setAttribute("stroke", "rgba(2, 6, 23, 0.72)");
+    halo.setAttribute("stroke-width", "7");
+    halo.setAttribute("stroke-linecap", "round");
+    g.appendChild(halo);
+
     const line = document.createElementNS(ns, "line");
     line.setAttribute("x1", x1);
     line.setAttribute("y1", y1);
     line.setAttribute("x2", x2);
     line.setAttribute("y2", y2);
     line.setAttribute("stroke", color);
-    line.setAttribute("stroke-width", "3.5");
+    line.setAttribute("stroke-width", "3.8");
     line.setAttribute("stroke-linecap", "round");
     line.setAttribute("marker-end", `url(#${markerId})`);
     g.appendChild(line);
@@ -169,6 +191,56 @@ function addMark(item) {
     anchor.className = "mark-pointer";
     anchor.style.left = `${item.x}%`;
     anchor.style.top = `${item.y}%`;
+    if (item.label) {
+      const lbl = document.createElement("div");
+      lbl.className = "mark-label";
+      lbl.style.setProperty("--c", color);
+      lbl.textContent = item.label;
+      anchor.appendChild(lbl);
+    }
+    anchor.appendChild(createCloseBtn(item.id));
+    attachHoverHandlers(anchor);
+    marksLayer.appendChild(anchor);
+    marks.set(item.id, { kind: "svg+dom", svgEl: g, el: anchor });
+    return;
+  }
+
+  if (item.kind === "freehand" && Array.isArray(item.points) && item.points.length >= 2) {
+    const ns = "http://www.w3.org/2000/svg";
+    const color = item.color || "#f43f5e";
+    const sw = Math.max(2.5, Math.min(12, Number(item.width || 4.2)));
+    const ptsPx = item.points.map(([px, py]) => [
+      (px / 100) * window.innerWidth,
+      (py / 100) * window.innerHeight,
+    ]);
+    const pathD = ptsPx
+      .map(([x, y], i) => `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`)
+      .join(" ");
+
+    const g = document.createElementNS(ns, "g");
+    const halo = document.createElementNS(ns, "path");
+    halo.setAttribute("d", pathD);
+    halo.setAttribute("fill", "none");
+    halo.setAttribute("stroke", "rgba(2, 6, 23, 0.7)");
+    halo.setAttribute("stroke-width", String(sw + 4));
+    halo.setAttribute("stroke-linecap", "round");
+    halo.setAttribute("stroke-linejoin", "round");
+    g.appendChild(halo);
+
+    const stroke = document.createElementNS(ns, "path");
+    stroke.setAttribute("d", pathD);
+    stroke.setAttribute("fill", "none");
+    stroke.setAttribute("stroke", color);
+    stroke.setAttribute("stroke-width", String(sw));
+    stroke.setAttribute("stroke-linecap", "round");
+    stroke.setAttribute("stroke-linejoin", "round");
+    g.appendChild(stroke);
+    svgLayer.appendChild(g);
+
+    const anchor = document.createElement("div");
+    anchor.className = "mark-pointer";
+    anchor.style.left = `${item.points[0][0]}%`;
+    anchor.style.top = `${item.points[0][1]}%`;
     if (item.label) {
       const lbl = document.createElement("div");
       lbl.className = "mark-label";
@@ -215,17 +287,18 @@ function clearMarks() {
 }
 
 function updateCursor(msg) {
+  if (msg.bounds) syncBounds(msg.bounds);
   if (!msg.visible) {
     agentCursor.classList.add("hidden");
     return;
   }
+  window.opendive.raiseOverlay();
   agentCursor.classList.remove("hidden");
   agentCursor.style.left = `${msg.x}%`;
   agentCursor.style.top = `${msg.y}%`;
-  cursorLabel.textContent = msg.label || "OpenDive";
+  cursorLabel.textContent = msg.label || "روزي";
   if (msg.state === "clicking") {
     agentCursor.classList.remove("clicking");
-    // force reflow to replay ripple animation
     void agentCursor.offsetWidth;
     agentCursor.classList.add("clicking");
   }
@@ -242,7 +315,9 @@ async function connectWS() {
     } catch {
       return;
     }
-    if (msg.type === "overlay_add") addMark(msg.item);
+    if (msg.type === "init" && msg.active_bounds) syncBounds(msg.active_bounds);
+    else if (msg.type === "monitor_bounds") syncBounds(msg.bounds);
+    else if (msg.type === "overlay_add") addMark(msg.item, msg.bounds);
     else if (msg.type === "overlay_remove") removeMark(msg.id);
     else if (msg.type === "overlay_clear") clearMarks();
     else if (msg.type === "agent_cursor") updateCursor(msg);

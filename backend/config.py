@@ -1,17 +1,29 @@
-"""Persistent configuration and settings management for OpenDive."""
+"""Persistent configuration and settings management for aboodi (assistant: Rosy / روزي)."""
 
 from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 from typing import Literal
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
-APP_DIR = Path(os.environ.get("APPDATA", Path.home() / ".config")) / "OpenDive"
+_BASE_APPDATA = Path(os.environ.get("APPDATA", Path.home() / ".config"))
+APP_DIR = _BASE_APPDATA / "aboodi"
+_LEGACY_APP_DIR = _BASE_APPDATA / "OpenDive"
 CONFIG_FILE = APP_DIR / "settings.json"
 USAGE_FILE = APP_DIR / "usage.json"
+LOG_FILE = APP_DIR / "backend.log"
+
+# Seamlessly migrate existing settings from previous OpenDive installs
+if not CONFIG_FILE.exists() and (_LEGACY_APP_DIR / "settings.json").exists():
+    try:
+        APP_DIR.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(_LEGACY_APP_DIR / "settings.json", CONFIG_FILE)
+    except Exception:
+        pass
 
 # Load local .env if present next to repo root
 _REPO_ENV = Path(__file__).resolve().parent.parent / ".env"
@@ -28,15 +40,19 @@ AgentMode = Literal["auto", "guide", "act"]
 
 
 class OpenDiveSettings(BaseModel):
-    """User-configurable settings mirroring OpenAI Skydive."""
+    """User-configurable settings for aboodi / Rosy (Skydive-style)."""
 
     gemini_api_key: str = Field(
         default_factory=lambda: os.environ.get("GEMINI_API_KEY", "").strip()
     )
     model: str = Field(
-        default_factory=lambda: os.environ.get("OPENDIVE_MODEL", "gemini-live-1").strip()
+        default_factory=lambda: os.environ.get(
+            "ABOODI_MODEL", os.environ.get("OPENDIVE_MODEL", "gemini-live-1")
+        ).strip()
     )
-    voice_name: str = "Aoede"
+    wake_model: str = "gemini-2.5-flash"
+    voice_name: str = "Aoede"  # Warm natural female voice for Rosy
+    assistant_name: str = "روزي"
     language: UiLanguage = "ar"
     model_speed: ModelSpeed = "default"
     action_speed: ActionSpeed = "balanced"
@@ -46,8 +62,15 @@ class OpenDiveSettings(BaseModel):
     voice_toggle_hotkey: str = "Control+D"
     bar_position: Literal["top-center", "top-left", "top-right"] = "top-center"
     onboarding_done: bool = False
-    auto_start_session: bool = True
+    auto_start_session: bool = False  # Prefer wake-word standby or instant launch
     launch_on_boot: bool = False
+
+    # Voice wake word activation ("يا روزي" / "روزي" / "Hey Rosy" / "Rosy")
+    wake_word_enabled: bool = True
+    wake_phrases: list[str] = Field(
+        default_factory=lambda: ["يا روزي", "روزي", "hey rosy", "rosy", "hi rosy"]
+    )
+    wake_sensitivity: float = Field(default=0.06, ge=0.015, le=0.35)
 
     # Safety & human-in-the-loop
     pause_on_user_input: bool = True
@@ -60,8 +83,6 @@ class OpenDiveSettings(BaseModel):
             "rm ",
             "del ",
             "format",
-            "send",
-            "submit",
             "purchase",
             "buy",
             "pay",
@@ -71,24 +92,23 @@ class OpenDiveSettings(BaseModel):
             "restart",
             "uninstall",
             "حذف",
-            "إرسال",
             "شراء",
             "دفع",
             "تحويل",
         ]
     )
 
-    # Privacy & Screen Streaming
+    # Privacy & High-Sharpness Screen Streaming
     capture_fps: float = Field(default=1.0, ge=0.25, le=1.0)
-    frame_diff_threshold: float = Field(default=0.015, ge=0.0, le=0.5)
-    jpeg_quality: int = Field(default=72, ge=30, le=95)
-    max_frame_width: int = Field(default=1280, ge=640, le=1920)
+    frame_diff_threshold: float = Field(default=0.012, ge=0.0, le=0.5)
+    jpeg_quality: int = Field(default=85, ge=40, le=95)
+    max_frame_width: int = Field(default=1440, ge=640, le=1920)
     selected_monitor: int = 1  # mss monitor index (1 = primary monitor)
 
     # Audio settings
     mic_device: int | None = None
     speaker_device: int | None = None
-    echo_guard: bool = True  # Duck mic briefly while agent speaks if no headphones
+    echo_guard: bool = True
 
     # Usage allowance notices (matching Skydive soft warnings & 50% pause)
     weekly_limit_minutes: int = Field(default=300, ge=10, le=10080)
@@ -106,7 +126,6 @@ class OpenDiveSettings(BaseModel):
             )
         else:
             data["gemini_api_key_masked"] = ""
-        # Keep gemini_api_key out of broadcast payloads
         data.pop("gemini_api_key", None)
         return data
 
@@ -117,7 +136,6 @@ def load_settings() -> OpenDiveSettings:
         try:
             raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
             settings = OpenDiveSettings(**raw)
-            # Fall back to env var if saved key is empty
             if not settings.gemini_api_key:
                 env_key = os.environ.get("GEMINI_API_KEY", "").strip()
                 if env_key and env_key != "your_gemini_api_key_here":
@@ -143,7 +161,6 @@ def update_settings(current: OpenDiveSettings, patch: dict) -> OpenDiveSettings:
     for key, value in patch.items():
         if key not in OpenDiveSettings.model_fields:
             continue
-        # Don't overwrite an existing API key with an empty string unless explicitly requested
         if key == "gemini_api_key" and value == "":
             continue
         merged[key] = value
@@ -198,10 +215,7 @@ class UsageTracker:
         except Exception:
             pass
 
-    def add_seconds(
-        self, seconds: float, settings: OpenDiveSettings
-    ) -> dict | None:
-        """Record active seconds and return a notice event if crossing a threshold."""
+    def add_seconds(self, seconds: float, settings: OpenDiveSettings) -> dict | None:
         if self._current_week_id() != self.week_id:
             self.week_id = self._current_week_id()
             self.used_seconds = 0.0
@@ -215,9 +229,12 @@ class UsageTracker:
             return None
 
         limit_seconds = settings.weekly_limit_minutes * 60.0
-        pct = min(100.0, (self.used_seconds / limit_seconds) * 100.0) if limit_seconds > 0 else 0.0
+        pct = (
+            min(100.0, (self.used_seconds / limit_seconds) * 100.0)
+            if limit_seconds > 0
+            else 0.0
+        )
 
-        # Emit pause prompt once at 50%
         if settings.pause_at_half_limit and pct >= 50.0 and not self.paused_at_50:
             self.paused_at_50 = True
             self._save()
@@ -251,7 +268,11 @@ class UsageTracker:
 
     def status(self, settings: OpenDiveSettings) -> dict:
         limit_seconds = settings.weekly_limit_minutes * 60.0
-        pct = min(100.0, (self.used_seconds / limit_seconds) * 100.0) if limit_seconds > 0 else 0.0
+        pct = (
+            min(100.0, (self.used_seconds / limit_seconds) * 100.0)
+            if limit_seconds > 0
+            else 0.0
+        )
         return {
             "used_minutes": round(self.used_seconds / 60.0, 1),
             "limit_minutes": settings.weekly_limit_minutes,

@@ -1,7 +1,7 @@
-"""Gemini Live function declarations and tool router for OpenDive.
+"""Gemini Live function declarations and tool router for aboodi / Rosy (روزي).
 
-All coordinates use normalized 0..1000 space (0,0 = top-left, 1000,1000 = bottom-right)
-so they remain accurate across any Windows monitor resolution and DPI scaling.
+Includes reliable Windows app launching/focusing, pixel-accurate Win32 desktop control,
+and rich Skydive-style on-screen overlay drawing tools (pointer, circle, rect, arrow, freehand, note).
 """
 
 from __future__ import annotations
@@ -12,18 +12,66 @@ import uuid
 from typing import Awaitable, Callable
 
 from config import OpenDiveSettings
-from desktop_control import DesktopController
+from desktop_control import (
+    DesktopController,
+    focus_window_by_title,
+    list_open_windows,
+    open_app_or_url,
+)
 from safety import SafetyMonitor, is_risky_action
 from screen_stream import ScreenStreamer
 
 
-def build_tool_declarations(behavior: str = "NON_BLOCKING") -> list[dict]:
+def build_tool_declarations(behavior: str = "BLOCKING") -> list[dict]:
     """Return Gemini Live function declarations with requested sync/async behavior."""
     decls = [
-        # --- Desktop action tools ---
+        # --- App & window control tools (fast, rock-solid!) ---
+        {
+            "name": "open_app",
+            "description": "Open a Windows app or URL immediately (e.g. 'chrome', 'notepad', 'calc', 'explorer', 'settings', 'spotify', 'discord', 'code', or 'https://youtube.com'). Prefer this over clicking Start menu.",
+            "behavior": behavior,
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "name": {"type": "STRING", "description": "App name, Arabic/English alias, or URL to open."},
+                },
+                "required": ["name"],
+            },
+        },
+        {
+            "name": "list_windows",
+            "description": "List titles of currently open visible Windows app windows.",
+            "behavior": behavior,
+            "parameters": {"type": "OBJECT", "properties": {}},
+        },
+        {
+            "name": "focus_window",
+            "description": "Bring an open Windows app window to the foreground by partial title.",
+            "behavior": behavior,
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "title": {"type": "STRING", "description": "Part of the window title to focus."},
+                },
+                "required": ["title"],
+            },
+        },
+        {
+            "name": "wait",
+            "description": "Wait briefly for an app or webpage to finish loading before taking the next step.",
+            "behavior": behavior,
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "seconds": {"type": "NUMBER", "description": "Seconds to wait (0.3 to 5.0)."},
+                },
+                "required": ["seconds"],
+            },
+        },
+        # --- Desktop input tools ---
         {
             "name": "click",
-            "description": "Move the cursor and click on a screen element using normalized 0..1000 coordinates.",
+            "description": "Move the cursor and click on a screen element using normalized 0..1000 coordinates (0,0 top-left to 1000,1000 bottom-right).",
             "behavior": behavior,
             "parameters": {
                 "type": "OBJECT",
@@ -32,14 +80,14 @@ def build_tool_declarations(behavior: str = "NON_BLOCKING") -> list[dict]:
                     "y": {"type": "NUMBER", "description": "Vertical position 0..1000 (top to bottom)."},
                     "button": {"type": "STRING", "enum": ["left", "right", "middle"]},
                     "clicks": {"type": "INTEGER", "description": "1 for single click, 2 for double click."},
-                    "label": {"type": "STRING", "description": "Short label of what is being clicked (used for UI & safety checks)."},
+                    "label": {"type": "STRING", "description": "Short label of what is being clicked."},
                 },
                 "required": ["x", "y"],
             },
         },
         {
             "name": "move_cursor",
-            "description": "Move the cursor smoothly to normalized coordinates without clicking (useful to hover or point).",
+            "description": "Move the cursor smoothly to normalized coordinates without clicking (hover/point).",
             "behavior": behavior,
             "parameters": {
                 "type": "OBJECT",
@@ -68,12 +116,12 @@ def build_tool_declarations(behavior: str = "NON_BLOCKING") -> list[dict]:
         },
         {
             "name": "scroll",
-            "description": "Scroll vertically at optional (x, y). Positive delta_y scrolls UP, negative scrolls DOWN.",
+            "description": "Scroll vertically at optional (x, y). Positive delta_y scrolls UP, negative scrolls DOWN (e.g. -360 or 360).",
             "behavior": behavior,
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
-                    "delta_y": {"type": "INTEGER", "description": "Scroll amount, e.g. -500 to scroll down, 500 to scroll up."},
+                    "delta_y": {"type": "INTEGER"},
                     "x": {"type": "NUMBER"},
                     "y": {"type": "NUMBER"},
                 },
@@ -95,7 +143,7 @@ def build_tool_declarations(behavior: str = "NON_BLOCKING") -> list[dict]:
         },
         {
             "name": "press_keys",
-            "description": "Press a key or keyboard shortcut combination, e.g. ['ctrl', 'c'] or ['enter'] or ['win'].",
+            "description": "Press a key or hotkey combination, e.g. ['ctrl', 'l'] or ['ctrl', 'c'] or ['enter'] or ['win'].",
             "behavior": behavior,
             "parameters": {
                 "type": "OBJECT",
@@ -117,17 +165,17 @@ def build_tool_declarations(behavior: str = "NON_BLOCKING") -> list[dict]:
                 "required": ["command"],
             },
         },
-        # --- On-screen Skydive overlay guidance tools ---
+        # --- On-screen Skydive overlay drawing & guidance tools ---
         {
             "name": "draw_pointer",
-            "description": "Place a glowing animated pointer/beacon on the screen overlay to show the user where to look or click.",
+            "description": "Place a glowing animated pointer beacon on top of the screen to point at any button or element (0..1000 coordinates).",
             "behavior": behavior,
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
                     "x": {"type": "NUMBER"},
                     "y": {"type": "NUMBER"},
-                    "label": {"type": "STRING", "description": "Optional short text label next to the pointer."},
+                    "label": {"type": "STRING"},
                     "color": {"type": "STRING", "description": "Hex color like #38bdf8 or #fbbf24."},
                 },
                 "required": ["x", "y"],
@@ -135,16 +183,16 @@ def build_tool_declarations(behavior: str = "NON_BLOCKING") -> list[dict]:
         },
         {
             "name": "draw_shape",
-            "description": "Draw a circle, highlight rectangle, or arrow on top of the screen to guide or teach the user.",
+            "description": "Draw a circle, highlight rectangle, or arrow on top of the screen (0..1000 coordinates).",
             "behavior": behavior,
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
                     "shape": {"type": "STRING", "enum": ["circle", "rect", "arrow"]},
-                    "x": {"type": "NUMBER", "description": "Start/center X (0..1000)."},
-                    "y": {"type": "NUMBER", "description": "Start/center Y (0..1000)."},
-                    "x2": {"type": "NUMBER", "description": "End X for rect/arrow or radius reference."},
-                    "y2": {"type": "NUMBER", "description": "End Y for rect/arrow."},
+                    "x": {"type": "NUMBER"},
+                    "y": {"type": "NUMBER"},
+                    "x2": {"type": "NUMBER"},
+                    "y2": {"type": "NUMBER"},
                     "label": {"type": "STRING"},
                     "color": {"type": "STRING"},
                 },
@@ -152,17 +200,39 @@ def build_tool_declarations(behavior: str = "NON_BLOCKING") -> list[dict]:
             },
         },
         {
+            "name": "draw_freehand",
+            "description": "Draw a smooth freehand stroke/line/underline/sketch on top of the screen from an ordered list of normalized points (0..1000).",
+            "behavior": behavior,
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "points": {
+                        "type": "ARRAY",
+                        "description": "List of [x, y] pairs in 0..1000 coordinates.",
+                        "items": {
+                            "type": "ARRAY",
+                            "items": {"type": "NUMBER"},
+                        },
+                    },
+                    "color": {"type": "STRING"},
+                    "width": {"type": "NUMBER"},
+                    "label": {"type": "STRING"},
+                },
+                "required": ["points"],
+            },
+        },
+        {
             "name": "show_note",
-            "description": "Display a crisp floating text note card on the screen overlay (faster than long voice answers). Supports customizable text & background colors.",
+            "description": "Display a crisp floating text note card on the screen overlay. Supports customizable text & background colors.",
             "behavior": behavior,
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
                     "text": {"type": "STRING"},
-                    "x": {"type": "NUMBER", "description": "Optional X (0..1000), defaults to 500."},
-                    "y": {"type": "NUMBER", "description": "Optional Y (0..1000), defaults to 140."},
-                    "text_color": {"type": "STRING", "description": "Optional hex text color, e.g. #f8fafc."},
-                    "bg_color": {"type": "STRING", "description": "Optional hex background color, e.g. #0f172a."},
+                    "x": {"type": "NUMBER"},
+                    "y": {"type": "NUMBER"},
+                    "text_color": {"type": "STRING"},
+                    "bg_color": {"type": "STRING"},
                 },
                 "required": ["text"],
             },
@@ -171,20 +241,27 @@ def build_tool_declarations(behavior: str = "NON_BLOCKING") -> list[dict]:
             "name": "clear_overlay",
             "description": "Clear all pointers, shapes, drawings, and notes from the screen overlay.",
             "behavior": behavior,
-            "parameters": {
-                "type": "OBJECT",
-                "properties": {},
-            },
+            "parameters": {"type": "OBJECT", "properties": {}},
         },
     ]
     return [{"function_declarations": decls}]
 
 
-ACT_TOOLS = {"click", "move_cursor", "drag", "scroll", "type_text", "press_keys", "run_powershell"}
+ACT_TOOLS = {
+    "open_app",
+    "focus_window",
+    "click",
+    "move_cursor",
+    "drag",
+    "scroll",
+    "type_text",
+    "press_keys",
+    "run_powershell",
+}
 
 
 class ToolExecutor:
-    """Routes Gemini Live tool calls to Windows desktop control or transparent overlay."""
+    """Routes Gemini Live tool calls to native Windows desktop control or transparent overlay."""
 
     def __init__(
         self,
@@ -206,14 +283,12 @@ class ToolExecutor:
         settings = self._get_settings()
         self.desktop.action_speed = settings.action_speed
 
-        # Respect Guide-only mode strictly
         if settings.mode == "guide" and name in ACT_TOOLS:
             return {
                 "ok": False,
-                "error": "Guide-only mode is active. Use draw_pointer, draw_shape, or show_note instead of clicking or typing.",
+                "error": "Guide-only mode is active. Use draw_pointer, draw_shape, draw_freehand, or show_note instead of clicking or typing.",
             }
 
-        # Check safety / human review before risky actions
         risky, reason = is_risky_action(name, args, settings)
         if risky:
             approved = await self.safety.request_confirmation(
@@ -227,10 +302,17 @@ class ToolExecutor:
                 await self.broadcast(
                     {
                         "type": "status_note",
-                        "text": "تم إلغاء الإجراء الحساس." if settings.language == "ar" else "Risky action cancelled.",
+                        "text": (
+                            "تم إلغاء الإجراء الحساس."
+                            if settings.language == "ar"
+                            else "Risky action cancelled."
+                        ),
                     }
                 )
-                return {"ok": False, "error": "Action was cancelled by the user or confirmation timed out."}
+                return {
+                    "ok": False,
+                    "error": "Action was cancelled by the user or confirmation timed out.",
+                }
 
         bounds = self.screen.last_monitor_bounds
 
@@ -239,6 +321,28 @@ class ToolExecutor:
                 self.safety.set_agent_active(True)
                 await self.broadcast({"type": "action_log", "tool": name, "args": args})
 
+            if name == "open_app":
+                res = await asyncio.to_thread(open_app_or_url, str(args.get("name", "")))
+                await asyncio.sleep(1.0)
+                await self.on_after_action()
+                return {"ok": True, "result": res}
+
+            if name == "list_windows":
+                wins = await asyncio.to_thread(list_open_windows)
+                return {"ok": True, "windows": wins}
+
+            if name == "focus_window":
+                res = await asyncio.to_thread(focus_window_by_title, str(args.get("title", "")))
+                await asyncio.sleep(0.35)
+                await self.on_after_action()
+                return {"ok": True, "result": res}
+
+            if name == "wait":
+                secs = max(0.2, min(5.0, float(args.get("seconds", 1.0))))
+                await asyncio.sleep(secs)
+                await self.on_after_action()
+                return {"ok": True, "result": f"Waited {secs:.1f}s"}
+
             if name == "click":
                 res = await self.desktop.click(
                     float(args["x"]),
@@ -246,7 +350,7 @@ class ToolExecutor:
                     bounds,
                     button=str(args.get("button", "left")),
                     clicks=int(args.get("clicks", 1)),
-                    label=str(args.get("label", "")),
+                    label=str(args.get("label", "روزي")),
                 )
                 await self.on_after_action()
                 return {"ok": True, "result": res}
@@ -256,7 +360,7 @@ class ToolExecutor:
                     float(args["x"]),
                     float(args["y"]),
                     bounds,
-                    label=str(args.get("label", "")),
+                    label=str(args.get("label", "روزي")),
                 )
                 return {"ok": True, "result": f"Moved to ({tx}, {ty})"}
 
@@ -310,12 +414,13 @@ class ToolExecutor:
                     "returncode": proc.returncode,
                 }
 
-            # --- Overlay Annotation Tools ---
+            # --- Overlay Annotation Tools (always include monitor bounds!) ---
             if name == "draw_pointer":
                 ann_id = str(uuid.uuid4())[:8]
                 await self.broadcast(
                     {
                         "type": "overlay_add",
+                        "bounds": bounds,
                         "item": {
                             "id": ann_id,
                             "kind": "pointer",
@@ -337,6 +442,7 @@ class ToolExecutor:
                 await self.broadcast(
                     {
                         "type": "overlay_add",
+                        "bounds": bounds,
                         "item": {
                             "id": ann_id,
                             "kind": str(args.get("shape", "circle")),
@@ -351,11 +457,35 @@ class ToolExecutor:
                 )
                 return {"ok": True, "annotation_id": ann_id}
 
+            if name == "draw_freehand":
+                ann_id = str(uuid.uuid4())[:8]
+                raw_pts = args.get("points", [])
+                pts = []
+                for p in raw_pts:
+                    if isinstance(p, (list, tuple)) and len(p) >= 2:
+                        pts.append([float(p[0]) / 10.0, float(p[1]) / 10.0])
+                await self.broadcast(
+                    {
+                        "type": "overlay_add",
+                        "bounds": bounds,
+                        "item": {
+                            "id": ann_id,
+                            "kind": "freehand",
+                            "points": pts,
+                            "color": str(args.get("color", "#f43f5e")),
+                            "width": float(args.get("width", 4.0)),
+                            "label": str(args.get("label", "")),
+                        },
+                    }
+                )
+                return {"ok": True, "annotation_id": ann_id}
+
             if name == "show_note":
                 ann_id = str(uuid.uuid4())[:8]
                 await self.broadcast(
                     {
                         "type": "overlay_add",
+                        "bounds": bounds,
                         "item": {
                             "id": ann_id,
                             "kind": "note",

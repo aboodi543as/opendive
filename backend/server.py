@@ -1,4 +1,4 @@
-"""Local WebSocket bridge (127.0.0.1:8765) connecting Electron UI/Overlay to Python backend."""
+"""Local WebSocket bridge (127.0.0.1:8765) connecting aboodi UI/Overlay to Python backend."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from gemini_live import GeminiLiveSessionManager
 from safety import SafetyMonitor
 from screen_stream import ScreenStreamer
 from tools import ToolExecutor
+from wake_word import WakeWordListener
 
 
 class OpenDiveServer:
@@ -71,8 +72,40 @@ class OpenDiveServer:
             screen=self.screen,
             tool_executor=self.tools,
             usage=self.usage,
-            broadcast=self.broadcast,
+            broadcast=self._broadcast_with_wake_sync,
         )
+
+        self.wake = WakeWordListener(
+            settings_getter=lambda: self.settings,
+            on_wake=self._on_wake_triggered,
+        )
+
+    async def _broadcast_with_wake_sync(self, payload: dict) -> None:
+        if payload.get("type") == "session_state":
+            state = payload.get("state")
+            if state in ("connecting", "live"):
+                self.wake.set_suspended(True)
+            elif state in ("idle", "error"):
+                # Small delay before resuming wake word listener so mic releases cleanly
+                asyncio.create_task(self._resume_wake_after_delay(0.8))
+        await self.broadcast(payload)
+
+    async def _resume_wake_after_delay(self, delay_s: float) -> None:
+        await asyncio.sleep(delay_s)
+        if not self.session.is_running and self.settings.wake_word_enabled:
+            self.wake.set_suspended(False)
+
+    async def _on_wake_triggered(self, trailing_command: str) -> None:
+        """Called when user says 'يا روزي' / 'Hey Rosy'."""
+        self.wake.set_suspended(True)
+        await self.broadcast(
+            {
+                "type": "wake_triggered",
+                "command": trailing_command,
+                "assistant": self.settings.assistant_name,
+            }
+        )
+        await self.session.start(initial_text=trailing_command or None)
 
     async def _on_after_action(self) -> None:
         await self.session.trigger_fresh_frame()
@@ -135,6 +168,12 @@ class OpenDiveServer:
             self.clients.discard(ws)
 
     async def send_initial_state(self, ws: ServerConnection) -> None:
+        monitors = self.screen.list_monitors()
+        active_bounds = self.screen.last_monitor_bounds
+        for m in monitors:
+            if m["index"] == self.settings.selected_monitor:
+                active_bounds = m
+                break
         await ws.send(
             json.dumps(
                 {
@@ -143,7 +182,8 @@ class OpenDiveServer:
                     "session_state": self.session.state,
                     "muted": self.audio.muted,
                     "usage": self.usage.status(self.settings),
-                    "monitors": self.screen.list_monitors(),
+                    "monitors": monitors,
+                    "active_bounds": active_bounds,
                     "audio_devices": list_audio_devices(),
                 },
                 ensure_ascii=False,
@@ -151,18 +191,21 @@ class OpenDiveServer:
         )
 
     async def run_overlay_demo(self) -> None:
-        """Let users verify the transparent overlay, notes, and animated cursor without an API key."""
+        """Let users verify pointers, rectangles, freehand drawing, notes, and Rosy's cursor."""
         is_ar = self.settings.language == "ar"
+        bounds = self.screen.last_monitor_bounds
+        await self.broadcast({"type": "monitor_bounds", "bounds": bounds})
         await self.broadcast({"type": "overlay_clear"})
         await self.broadcast(
             {
                 "type": "overlay_add",
+                "bounds": bounds,
                 "item": {
                     "id": "demo-ptr-1",
                     "kind": "pointer",
                     "x": 50,
-                    "y": 42,
-                    "label": "هنا يشير OpenDive للعناصر" if is_ar else "OpenDive points here",
+                    "y": 44,
+                    "label": "هنا تشير روزي للعناصر" if is_ar else "Rosy points here",
                     "color": "#38bdf8",
                 },
             }
@@ -170,13 +213,14 @@ class OpenDiveServer:
         await self.broadcast(
             {
                 "type": "overlay_add",
+                "bounds": bounds,
                 "item": {
                     "id": "demo-rect-1",
                     "kind": "rect",
                     "x": 38,
-                    "y": 32,
+                    "y": 33,
                     "x2": 62,
-                    "y2": 52,
+                    "y2": 54,
                     "label": "منطقة مظللة" if is_ar else "Highlighted area",
                     "color": "#22d3ee",
                 },
@@ -185,30 +229,46 @@ class OpenDiveServer:
         await self.broadcast(
             {
                 "type": "overlay_add",
+                "bounds": bounds,
+                "item": {
+                    "id": "demo-freehand-1",
+                    "kind": "freehand",
+                    "points": [[36, 58], [43, 60], [50, 57], [58, 60], [64, 58]],
+                    "color": "#f43f5e",
+                    "width": 4.5,
+                    "label": "رسم حر" if is_ar else "Freehand draw",
+                },
+            }
+        )
+        await self.broadcast(
+            {
+                "type": "overlay_add",
+                "bounds": bounds,
                 "item": {
                     "id": "demo-note-1",
                     "kind": "note",
                     "x": 50,
                     "y": 22,
                     "text": (
-                        "تجربة طبقة الإرشاد الشفافة — مرّر الماوس واضغط X لإغلاق أي ملاحظة"
+                        "أهلاً! أنا روزي في برنامج aboodi — مرّر الماوس واضغط × لإغلاق أي رسمة"
                         if is_ar
-                        else "Overlay demo — hover and click X on any mark to dismiss"
+                        else "Hi! I'm Rosy inside aboodi — hover and click × on any mark to dismiss"
                     ),
                     "text_color": "#f8fafc",
                     "bg_color": "#0f172a",
                 },
             }
         )
-        for px, py, state in ((28, 60, "moving"), (50, 42, "clicking"), (66, 36, "moving")):
+        for px, py, state in ((28, 60, "moving"), (50, 44, "clicking"), (66, 36, "moving")):
             await self.broadcast(
                 {
                     "type": "agent_cursor",
                     "x": px,
                     "y": py,
                     "state": state,
-                    "label": "OpenDive",
+                    "label": "روزي",
                     "visible": True,
+                    "bounds": bounds,
                 }
             )
             await asyncio.sleep(0.65)
@@ -222,6 +282,7 @@ class OpenDiveServer:
             await self.send_initial_state(ws)
 
         elif cmd == "start":
+            self.wake.set_suspended(True)
             await self.session.start()
 
         elif cmd == "stop":
@@ -234,6 +295,7 @@ class OpenDiveServer:
             await self.session.resume()
 
         elif cmd == "send_text":
+            self.wake.set_suspended(True)
             await self.session.send_text(str(msg.get("text", "")))
 
         elif cmd == "set_muted":
@@ -255,7 +317,17 @@ class OpenDiveServer:
                 self.settings = update_settings(self.settings, patch)
                 self.desktop.action_speed = self.settings.action_speed
                 self.screen.monitor_index = self.settings.selected_monitor
+                self.screen.max_width = self.settings.max_frame_width
+                self.screen.jpeg_quality = self.settings.jpeg_quality
                 self.audio.echo_guard = self.settings.echo_guard
+                # Sync selected monitor bounds immediately to overlay
+                for m in self.screen.list_monitors():
+                    if m["index"] == self.settings.selected_monitor:
+                        await self.broadcast({"type": "monitor_bounds", "bounds": m})
+                        break
+                # Toggle wake-word listener cleanly
+                if not self.session.is_running:
+                    self.wake.set_suspended(not self.settings.wake_word_enabled)
                 await self.broadcast(
                     {"type": "settings_updated", "settings": self.settings.safe_public_dict()}
                 )
@@ -332,11 +404,16 @@ class OpenDiveServer:
     async def serve(self) -> None:
         self.loop = asyncio.get_running_loop()
         self.safety.start()
-        print(f"[OpenDive] Backend listening on ws://{self.host}:{self.port}", flush=True)
+        self.wake.start(self.loop)
+        try:
+            print(f"[aboodi] Backend listening on ws://{self.host}:{self.port}", flush=True)
+        except Exception:
+            pass
         try:
             async with websockets.serve(self._handler, self.host, self.port):
-                await asyncio.Future()  # run forever
+                await asyncio.Future()
         finally:
+            self.wake.stop()
             await self.session.stop("shutdown")
             self.safety.stop()
             self.screen.close()
@@ -344,5 +421,5 @@ class OpenDiveServer:
 
 
 def create_server() -> OpenDiveServer:
-    port = int(os.environ.get("OPENDIVE_PORT", "8765"))
+    port = int(os.environ.get("ABOODI_PORT", os.environ.get("OPENDIVE_PORT", "8765")))
     return OpenDiveServer(host="127.0.0.1", port=port)

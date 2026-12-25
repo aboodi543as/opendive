@@ -1,7 +1,12 @@
-"""Real-time Gemini Live API client (audio + live screen video + tool calling).
+"""Real-time Gemini Live API client for aboodi (assistant: Rosy / روزي).
 
-Supports gemini-live-1 (default), gemini-4-live, gemini-3.8-live, and legacy live models.
-Uses BidiGenerateContent WebSockets via the official google-genai SDK.
+Key fixes in v2.0:
+- Wraps session.receive() in a persistent loop so multi-turn tasks NEVER terminate after turn 1!
+- Defaults to BLOCKING tool calls in default/fastest modes so Rosy finishes each step,
+  inspects the fresh screen frame, and completes the entire task reliably.
+- Enables context_window_compression for long uninterrupted sessions.
+- Extracts audio reliably from both response.data and part.inline_data.data.
+- Respects interaction_status (IN_PROGRESS vs IDLE) before clearing agent_active.
 """
 
 from __future__ import annotations
@@ -24,50 +29,52 @@ except ImportError:  # pragma: no cover
 
 
 def build_system_instruction(settings: OpenDiveSettings) -> str:
-    """Build dynamic Skydive-style system instructions."""
+    """Build dynamic Skydive-style system instructions for Rosy (روزي)."""
     lang_note = (
-        "Respond concisely in natural Arabic (Saudi/neutral modern Arabic) unless the user speaks English."
+        "تحدثي دائماً بعربية طبيعية ودودة وواضحة ومختصرة (لهجة سعودية خفيفة أو عربية بيضاء سلسة) إلا إذا طلب المستخدم الإنجليزية."
         if settings.language == "ar"
-        else "Respond concisely in clear English unless the user speaks another language."
+        else "Respond concisely in a friendly, natural tone in English unless the user speaks another language."
     )
 
     if settings.mode == "guide":
         mode_note = (
-            "MODE: GUIDE ONLY. Do NOT click, drag, scroll, type, or run commands. "
-            "Teach the user by calling draw_pointer, draw_shape, or show_note on their screen overlay."
+            "MODE: GUIDE ONLY. Do NOT click, drag, scroll, type, open apps, or run commands. "
+            "Teach the user visually by calling draw_pointer, draw_shape, draw_freehand, or show_note on their screen overlay."
         )
     elif settings.mode == "act":
         mode_note = (
-            "MODE: ACT. Perform requested tasks directly on the user's Windows desktop using mouse/keyboard tools, "
-            "while briefly narrating what you are doing."
+            "MODE: ACT. Perform requested tasks completely from start to finish on the user's Windows desktop. "
+            "Do NOT stop partway! Keep executing steps, checking the updated screen after each action, until the task is genuinely finished."
         )
     else:
         mode_note = (
-            "MODE: AUTO. If the user asks 'where/how/show me', guide them with draw_pointer/draw_shape/show_note. "
-            "If the user asks you to do something ('open/click/type/change/create'), act directly using desktop tools."
+            "MODE: AUTO. If the user asks 'where/how/show me/draw/circle/وين/كيف/أشّر/ارسم', use draw_pointer, draw_shape, draw_freehand, or show_note on the overlay. "
+            "If the user asks you to do something ('open/click/type/search/افتح/اضغط/اكتب/ابحث'), act directly and finish every step completely!"
         )
 
     custom = settings.custom_instructions.strip()
     custom_block = f"\nUSER CUSTOM INSTRUCTIONS:\n{custom}\n" if custom else ""
 
     return (
-        "You are OpenDive, a lightning-fast real-time Windows desktop assistant inspired by OpenAI Skydive. "
-        "You continuously watch a live video stream of the user's desktop and hear/read their instructions.\n"
+        f"You are {settings.assistant_name} (Rosy), the smart, fast female AI desktop assistant inside the Windows app 'aboodi' (inspired by OpenAI Skydive). "
+        "You continuously watch a live video stream of the user's screen and hear/read their instructions.\n"
         f"{lang_note}\n"
         f"{mode_note}\n"
-        "COORDINATE SYSTEM: All screen coordinates are normalized 0..1000 (x: 0 left to 1000 right, y: 0 top to 1000 bottom).\n"
-        "GUIDELINES:\n"
-        "- Be fast, concise, and collaborative. You can start the first obvious step while describing what you're doing.\n"
-        "- Use show_note for short visual answers, steps, or color-coded labels on screen when text is faster than speech.\n"
-        "- Clear old annotations with clear_overlay when moving to a new topic or when asked.\n"
-        "- Never attempt to bypass safety prompts; if an action is cancelled by the user, acknowledge and wait.\n"
-        "- After clicking or typing, wait briefly for the next screen frame to verify the result before clicking blindly again.\n"
+        "CRITICAL WORKFLOW RULES:\n"
+        "1. NEVER claim a task is done before executing all steps AND verifying the final result on the screen.\n"
+        "2. To open apps or websites, ALWAYS prefer `open_app` (instant & reliable) instead of clicking the Start menu.\n"
+        "3. To switch to an already-open app, use `list_windows` and `focus_window`.\n"
+        "4. All coordinates are normalized 0..1000 (x: 0 left edge to 1000 right edge, y: 0 top edge to 1000 bottom edge).\n"
+        "5. Click the EXACT CENTER of buttons/text boxes based on the live frame. Wait briefly (`wait`) if an app/page is still loading.\n"
+        "6. To draw on screen, use `draw_pointer` (pulsing ring), `draw_shape` (circle/rect/arrow), `draw_freehand` (strokes/underlines/sketches), or `show_note` (floating card).\n"
+        "7. Clear old marks with `clear_overlay` when switching tasks or when asked.\n"
+        "8. Keep spoken replies brief and lively while you work through multi-step tasks.\n"
         f"{custom_block}"
     )
 
 
 class GeminiLiveSessionManager:
-    """Manages one live streaming session (mic + screen <-> Gemini Live <-> tools + overlay)."""
+    """Manages one persistent live streaming session (mic + screen <-> Gemini Live <-> tools + overlay)."""
 
     def __init__(
         self,
@@ -92,7 +99,7 @@ class GeminiLiveSessionManager:
         self._force_frame_event = asyncio.Event()
         self._pending_texts: asyncio.Queue[str] = asyncio.Queue()
 
-        self.state: str = "idle"  # idle | connecting | live | paused | error
+        self.state: str = "idle"
         self.session_started_at: float = 0.0
 
     @property
@@ -103,21 +110,24 @@ class GeminiLiveSessionManager:
         self.state = state
         await self.broadcast({"type": "session_state", "state": state, "detail": detail})
 
-    async def start(self) -> None:
+    async def start(self, initial_text: str | None = None) -> None:
+        if initial_text and initial_text.strip():
+            await self._pending_texts.put(initial_text.strip())
         if self.is_running:
+            if self._paused:
+                await self.resume()
             return
         if genai is None or types is None:
-            await self.set_state(
-                "error",
-                "google-genai SDK is not installed. Run: pip install google-genai",
-            )
+            await self.set_state("error", "google-genai SDK is not installed.")
             return
 
         settings = self._get_settings()
         if not settings.gemini_api_key or settings.gemini_api_key == "your_gemini_api_key_here":
             await self.set_state(
                 "error",
-                "يرجى إضافة مفتاح Gemini API في الإعدادات." if settings.language == "ar" else "Please add your Gemini API key in Settings.",
+                "يرجى إضافة مفتاح Gemini API في الإعدادات."
+                if settings.language == "ar"
+                else "Please add your Gemini API key in Settings.",
             )
             return
 
@@ -162,8 +172,7 @@ class GeminiLiveSessionManager:
         if not cleaned:
             return
         if not self.is_running:
-            await self._pending_texts.put(cleaned)
-            await self.start()
+            await self.start(initial_text=cleaned)
             return
         if self._paused:
             await self.resume()
@@ -179,7 +188,6 @@ class GeminiLiveSessionManager:
         supports_thinking = "live-1" in model_lower or "4-live" in model_lower
         is_legacy_sync_only = "3.1-flash-live" in model_lower
 
-        # Map Skydive Model Speed to Gemini Live thinking_level & tool behavior
         if is_legacy_sync_only:
             behavior = "BLOCKING"
             thinking_level = None
@@ -194,9 +202,10 @@ class GeminiLiveSessionManager:
             thinking_level = "LOW" if supports_thinking else None
             is_blocking = False
         else:
-            behavior = "NON_BLOCKING"
+            # Default: BLOCKING so Rosy completes step -> sees updated screen -> finishes task!
+            behavior = "BLOCKING"
             thinking_level = None
-            is_blocking = False
+            is_blocking = True
 
         config: dict = {
             "response_modalities": ["AUDIO"],
@@ -210,6 +219,10 @@ class GeminiLiveSessionManager:
             "input_audio_transcription": {},
             "output_audio_transcription": {},
         }
+
+        # Enable sliding-window context compression so sessions never terminate early
+        if supports_thinking or "3.8-live" in model_lower:
+            config["context_window_compression"] = {"sliding_window": {}}
 
         if thinking_level is not None:
             config["thinking_config"] = {"thinking_level": thinking_level}
@@ -228,7 +241,6 @@ class GeminiLiveSessionManager:
             config, is_blocking = self._build_live_config(settings)
             use_scheduling = (not is_blocking) and settings.model_speed != "deep"
 
-            # Apply audio settings
             self.audio.mic_device = settings.mic_device
             self.audio.speaker_device = settings.speaker_device
             self.audio.echo_guard = settings.echo_guard
@@ -240,13 +252,14 @@ class GeminiLiveSessionManager:
                 await self.broadcast(
                     {
                         "type": "status_note",
-                        "text": f"تم التشغيل بوضع النص (لا يوجد ميكروفون متاح): {audio_err}"
-                        if settings.language == "ar"
-                        else f"Text mode active (audio unavailable): {audio_err}",
+                        "text": (
+                            f"تم التشغيل بوضع النص (لا يوجد ميكروفون متاح): {audio_err}"
+                            if settings.language == "ar"
+                            else f"Text mode active (audio unavailable): {audio_err}"
+                        ),
                     }
                 )
 
-            # Configure screen streamer
             self.screen.monitor_index = settings.selected_monitor
             self.screen.max_width = settings.max_frame_width
             self.screen.jpeg_quality = settings.jpeg_quality
@@ -260,8 +273,19 @@ class GeminiLiveSessionManager:
                 self.session_started_at = time.monotonic()
                 await self.set_state("live", settings.model)
 
-                # Send an initial frame immediately so Gemini sees the screen right away
+                # Send an initial crisp frame & sync monitor bounds to overlay immediately
                 self._force_frame_event.set()
+                try:
+                    jpeg, bounds = await asyncio.to_thread(
+                        self.screen.capture_frame, force=True
+                    )
+                    await self.broadcast({"type": "monitor_bounds", "bounds": bounds})
+                    if jpeg:
+                        await session.send_realtime_input(
+                            video=types.Blob(data=jpeg, mime_type="image/jpeg")
+                        )
+                except Exception:
+                    pass
 
                 tasks = [
                     asyncio.create_task(self._screen_loop(session)),
@@ -292,6 +316,7 @@ class GeminiLiveSessionManager:
         except asyncio.CancelledError:
             pass
         except Exception as exc:
+            print(f"[aboodi] Live session error: {exc}", flush=True)
             await self.set_state("error", str(exc))
         finally:
             self.audio.stop()
@@ -320,15 +345,15 @@ class GeminiLiveSessionManager:
 
             if not self._paused:
                 try:
-                    jpeg, _bounds = await asyncio.to_thread(
+                    jpeg, bounds = await asyncio.to_thread(
                         self.screen.capture_frame, force=forced
                     )
                     if jpeg:
+                        await self.broadcast({"type": "monitor_bounds", "bounds": bounds})
                         await session.send_realtime_input(
                             video=types.Blob(data=jpeg, mime_type="image/jpeg")
                         )
                 except Exception:
-                    # Don't kill session if a single grab misses (e.g. UAC secure desktop)
                     pass
 
             try:
@@ -340,9 +365,11 @@ class GeminiLiveSessionManager:
         while not self._stop_event.is_set():
             text = await self._pending_texts.get()
             await self.broadcast({"type": "transcript", "role": "user", "text": text})
-            # Grab fresh frame right before sending text request
             try:
-                jpeg, _ = await asyncio.to_thread(self.screen.capture_frame, force=True)
+                jpeg, bounds = await asyncio.to_thread(
+                    self.screen.capture_frame, force=True
+                )
+                await self.broadcast({"type": "monitor_bounds", "bounds": bounds})
                 if jpeg:
                     await session.send_realtime_input(
                         video=types.Blob(data=jpeg, mime_type="image/jpeg")
@@ -369,64 +396,100 @@ class GeminiLiveSessionManager:
                     await self.pause("usage_limit_50")
 
     async def _receive_loop(self, session, use_scheduling: bool) -> None:
-        async for response in session.receive():
-            if self._stop_event.is_set():
-                break
+        # CRITICAL FIX: session.receive() ends after ONE turn_complete!
+        # Re-enter inside while loop so Rosy keeps listening & finishes multi-step tasks!
+        while not self._stop_event.is_set():
+            received_any = False
+            async for response in session.receive():
+                received_any = True
+                if self._stop_event.is_set():
+                    return
 
-            server_content = getattr(response, "server_content", None)
-            if server_content is not None:
-                # Handle user barge-in interruption
-                if getattr(server_content, "interrupted", False):
-                    self.audio.clear_output()
-                    await self.broadcast({"type": "agent_interrupted"})
+                server_content = getattr(response, "server_content", None)
+                if server_content is not None:
+                    if getattr(server_content, "interrupted", False):
+                        self.audio.clear_output()
+                        await self.broadcast({"type": "agent_interrupted"})
 
-                in_tx = getattr(server_content, "input_transcription", None)
-                if in_tx and getattr(in_tx, "text", None):
-                    await self.broadcast(
-                        {"type": "transcript", "role": "user", "text": in_tx.text}
-                    )
+                    in_tx = getattr(server_content, "input_transcription", None)
+                    if in_tx and getattr(in_tx, "text", None):
+                        await self.broadcast(
+                            {"type": "transcript", "role": "user", "text": in_tx.text}
+                        )
 
-                out_tx = getattr(server_content, "output_transcription", None)
-                if out_tx and getattr(out_tx, "text", None):
-                    await self.broadcast(
-                        {"type": "transcript", "role": "model", "text": out_tx.text}
-                    )
+                    out_tx = getattr(server_content, "output_transcription", None)
+                    if out_tx and getattr(out_tx, "text", None):
+                        await self.broadcast(
+                            {"type": "transcript", "role": "model", "text": out_tx.text}
+                        )
 
-                model_turn = getattr(server_content, "model_turn", None)
-                if model_turn and getattr(model_turn, "parts", None):
-                    for part in model_turn.parts:
-                        if getattr(part, "text", None):
-                            await self.broadcast(
-                                {"type": "transcript", "role": "model", "text": part.text}
+                    model_turn = getattr(server_content, "model_turn", None)
+                    if model_turn and getattr(model_turn, "parts", None):
+                        for part in model_turn.parts:
+                            if getattr(part, "text", None):
+                                await self.broadcast(
+                                    {"type": "transcript", "role": "model", "text": part.text}
+                                )
+                            inline = getattr(part, "inline_data", None)
+                            if (
+                                inline is not None
+                                and getattr(inline, "data", None)
+                                and not self._paused
+                            ):
+                                self.audio.enqueue_output(inline.data)
+
+                    if getattr(server_content, "turn_complete", False):
+                        status = str(getattr(server_content, "interaction_status", "IDLE") or "IDLE")
+                        if status.upper() == "IDLE":
+                            self.tools.safety.set_agent_active(False)
+                        await self.broadcast({"type": "turn_complete", "status": status})
+
+                # Also check response.data shortcut (avoid double-enqueue if inline already played)
+                audio_data = getattr(response, "data", None)
+                if audio_data and not self._paused and server_content is None:
+                    self.audio.enqueue_output(audio_data)
+
+                # Execute tool calls (desktop actions + on-screen drawing)
+                tool_call = getattr(response, "tool_call", None)
+                if tool_call and getattr(tool_call, "function_calls", None):
+                    responses_out = []
+                    did_act = False
+                    for fc in tool_call.function_calls:
+                        args = dict(fc.args) if fc.args else {}
+                        if self._paused:
+                            result = {"ok": False, "error": "Session paused by user."}
+                        else:
+                            result = await self.tools.execute(fc.name, args)
+                            if fc.name in ("open_app", "focus_window", "click", "drag", "scroll", "type_text", "press_keys", "run_powershell"):
+                                did_act = True
+
+                        fr_kwargs: dict = {
+                            "id": fc.id,
+                            "name": fc.name,
+                            "response": result,
+                        }
+                        if use_scheduling:
+                            fr_kwargs["scheduling"] = "WHEN_IDLE"
+                        responses_out.append(types.FunctionResponse(**fr_kwargs))
+
+                    # Send a fresh crisp screenshot BEFORE returning tool responses so Rosy sees the exact new state!
+                    if did_act and not self._paused:
+                        await asyncio.sleep(0.32)
+                        try:
+                            jpeg, bounds = await asyncio.to_thread(
+                                self.screen.capture_frame, force=True
                             )
+                            await self.broadcast({"type": "monitor_bounds", "bounds": bounds})
+                            if jpeg:
+                                await session.send_realtime_input(
+                                    video=types.Blob(data=jpeg, mime_type="image/jpeg")
+                                )
+                        except Exception:
+                            pass
 
-                if getattr(server_content, "turn_complete", False):
-                    self.tools.safety.set_agent_active(False)
-                    await self.broadcast({"type": "turn_complete"})
+                    await session.send_tool_response(function_responses=responses_out)
 
-            # Stream raw 24kHz PCM audio output
-            audio_data = getattr(response, "data", None)
-            if audio_data and not self._paused:
-                self.audio.enqueue_output(audio_data)
-
-            # Execute tool calls (desktop actions + on-screen overlay annotations)
-            tool_call = getattr(response, "tool_call", None)
-            if tool_call and getattr(tool_call, "function_calls", None):
-                responses_out = []
-                for fc in tool_call.function_calls:
-                    args = dict(fc.args) if fc.args else {}
-                    if self._paused:
-                        result = {"ok": False, "error": "Session paused by user."}
-                    else:
-                        result = await self.tools.execute(fc.name, args)
-
-                    fr_kwargs: dict = {
-                        "id": fc.id,
-                        "name": fc.name,
-                        "response": result,
-                    }
-                    if use_scheduling:
-                        fr_kwargs["scheduling"] = "WHEN_IDLE"
-                    responses_out.append(types.FunctionResponse(**fr_kwargs))
-
-                await session.send_tool_response(function_responses=responses_out)
+            # Avoid busy-spinning if stream cleanly closes
+            if not received_any:
+                break
+            await asyncio.sleep(0.02)

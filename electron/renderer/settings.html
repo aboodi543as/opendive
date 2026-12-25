@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OpenDive — الإعدادات</title>
+  <title>aboodi — الإعدادات</title>
   <link rel="stylesheet" href="settings.css" />
 </head>
 <body>
@@ -12,8 +12,8 @@
       <div class="brand">
         <div class="brand-orb"></div>
         <div>
-          <h1>OpenDive</h1>
-          <p id="subtitle">بديل مفتوح لـ Skydive على Windows — يعمل عبر Gemini Live API</p>
+          <h1>aboodi · روزي</h1>
+          <p id="subtitle">مساعدتك الذكية روزي داخل برنامج aboodi على Windows — عبر Gemini Live API</p>
         </div>
       </div>
       <div class="header-actions">
@@ -144,15 +144,23 @@
       </div>
       <label class="checkbox-row">
         <input type="checkbox" id="echoGuardCheck" />
-        <span>حماية من الصدى (Echo Guard — يقلل حساسية المايك أثناء حديث OpenDive بدون سماعات)</span>
+        <span>حماية من الصدى (Echo Guard — يقلل حساسية المايك أثناء حديث روزي بدون سماعات)</span>
       </label>
       <label class="checkbox-row">
+        <input type="checkbox" id="wakeWordCheck" />
+        <span>تفعيل التشغيل بالصوت: نادِ «يا روزي» أو «Hey Rosy» لتعمل تلقائياً من الخلفية</span>
+      </label>
+      <div class="field">
+        <label for="wakeSensitivityInput">حساسية المايك للتشغيل بالصوت (أقل = أكثر حساسية)</label>
+        <input id="wakeSensitivityInput" type="number" step="0.01" min="0.02" max="0.30" value="0.06" />
+      </div>
+      <label class="checkbox-row">
         <input type="checkbox" id="autoStartSessionCheck" />
-        <span>الاتصال وبدء الاستماع تلقائياً بمجرد فتح البرنامج (مثل Skydive)</span>
+        <span>بدء الاستماع المباشر تلقائياً بمجرد فتح البرنامج</span>
       </label>
       <label class="checkbox-row">
         <input type="checkbox" id="launchOnBootCheck" />
-        <span>تشغيل OpenDive تلقائياً مع بدء تشغيل Windows</span>
+        <span>تشغيل aboodi تلقائياً مع بدء تشغيل Windows</span>
       </label>
     </section>
 

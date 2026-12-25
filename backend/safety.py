@@ -1,7 +1,7 @@
-"""Safety guardrails matching OpenAI Skydive:
+"""Safety guardrails for aboodi / Rosy (Skydive-style, tuned to avoid false pauses!):
 
-1. User input always supersedes agent input (moving mouse or typing pauses agent).
-2. Double-Esc within 1 second kills the active task immediately.
+1. User input always supersedes agent input (deliberate mouse move > 42px or keypress pauses).
+2. Double-Esc within 1 second stops the active task immediately.
 3. Risky actions trigger a live countdown confirmation card before execution.
 """
 
@@ -33,20 +33,12 @@ def is_risky_action(
 
     if tool_name == "type_text":
         text_parts.append(str(args.get("text", "")))
-        if args.get("press_enter"):
-            text_parts.append("enter")
     elif tool_name == "press_keys":
         keys = args.get("keys", [])
         joined = "+".join(str(k).lower() for k in keys)
         if any(
             combo in joined
-            for combo in (
-                "shift+delete",
-                "alt+f4",
-                "ctrl+alt+delete",
-                "win+r",
-                "win+x",
-            )
+            for combo in ("shift+delete", "ctrl+alt+delete")
         ):
             return True, f"اختصار حساس / Sensitive shortcut: {joined}"
     elif tool_name == "click":
@@ -64,7 +56,7 @@ def is_risky_action(
 
 
 class SafetyMonitor:
-    """Monitors physical user mouse/keyboard input to yield control instantly."""
+    """Monitors physical user mouse/keyboard input without false-triggering on Rosy's own actions."""
 
     def __init__(
         self,
@@ -77,25 +69,30 @@ class SafetyMonitor:
         self._on_double_esc = on_double_esc
 
         self._synthetic_until: float = 0.0
+        self._expected_pos: tuple[int, int] | None = None
         self._agent_active: bool = False
         self._last_esc_time: float = 0.0
         self._last_mouse_pos: tuple[int, int] | None = None
         self._mouse_listener = None
         self._key_listener = None
 
-        # Pending confirmation futures keyed by confirmation id
         self._pending_confirms: dict[str, asyncio.Future[bool]] = {}
 
-    def mark_synthetic(self, duration_s: float = 0.3) -> None:
-        """Ignore input events triggered by OpenDive's own mouse/keyboard calls."""
-        target = time.monotonic() + max(0.1, duration_s)
+    def mark_synthetic(
+        self, duration_s: float = 0.65, target_pos: tuple[int, int] | None = None
+    ) -> None:
+        """Ignore input events triggered by aboodi/Rosy's own mouse/keyboard calls."""
+        target = time.monotonic() + max(0.25, duration_s)
         if target > self._synthetic_until:
             self._synthetic_until = target
+        if target_pos is not None:
+            self._expected_pos = target_pos
+            self._last_mouse_pos = target_pos
 
     def set_agent_active(self, active: bool) -> None:
         self._agent_active = active
         if active:
-            self._last_mouse_pos = None
+            self._last_mouse_pos = self._expected_pos
 
     def _is_synthetic(self) -> bool:
         return time.monotonic() < self._synthetic_until
@@ -109,7 +106,6 @@ class SafetyMonitor:
             self._mouse_listener.start()
             self._key_listener.start()
         except Exception:
-            # Headless Linux or restricted environments skip global hooks cleanly
             self._mouse_listener = None
             self._key_listener = None
 
@@ -128,6 +124,11 @@ class SafetyMonitor:
         if not self._agent_active or self._is_synthetic():
             self._last_mouse_pos = (x, y)
             return
+        # Ignore delayed synthetic arrival near expected target point
+        if self._expected_pos is not None:
+            if abs(x - self._expected_pos[0]) + abs(y - self._expected_pos[1]) <= 24:
+                self._last_mouse_pos = (x, y)
+                return
         if not self._get_settings().pause_on_user_input:
             return
         if self._last_mouse_pos is None:
@@ -136,15 +137,14 @@ class SafetyMonitor:
         dx = abs(x - self._last_mouse_pos[0])
         dy = abs(y - self._last_mouse_pos[1])
         self._last_mouse_pos = (x, y)
-        # Ignore tiny sensor jitter; trigger on deliberate human mouse movement
-        if dx + dy > 18:
+        # Deliberate human mouse override threshold (prevents sensor jitter pauses)
+        if dx + dy > 42:
             self._agent_active = False
             self._on_user_interrupt("mouse")
 
     def _on_key_press(self, key) -> None:
         if keyboard is None:
             return
-        # Double-Esc check always works (even while agent is running)
         if key == keyboard.Key.esc:
             now = time.monotonic()
             if (now - self._last_esc_time) <= 1.0:
@@ -170,7 +170,6 @@ class SafetyMonitor:
         countdown_seconds: int,
         broadcast: Callable[[dict], Awaitable[None]],
     ) -> bool:
-        """Pause and ask user in the floating bar to approve or cancel a risky action."""
         confirm_id = str(uuid.uuid4())
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[bool] = loop.create_future()
@@ -188,7 +187,6 @@ class SafetyMonitor:
         )
 
         try:
-            # Wait for explicit Approve / Cancel; default to False (safe!) on timeout
             return await asyncio.wait_for(fut, timeout=float(countdown_seconds))
         except asyncio.TimeoutError:
             return False

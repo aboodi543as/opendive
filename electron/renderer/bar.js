@@ -48,11 +48,11 @@ let autoStartDone = false;
 
 const I18N = {
   ar: {
-    placeholder: "تحدث أو اكتب ما تريده... (Ctrl+D للتبديل)",
-    idle: "جاهز — Ctrl+Space",
-    connecting: "جارٍ الاتصال بـ Gemini Live...",
-    live: "متصل — يرى ويسمع الشاشة مباشرة",
-    paused: "متوقف مؤقتاً — تحكمك أولاً",
+    placeholder: "قل «يا روزي» أو اكتب طلبك هنا... (Ctrl+D للتبديل)",
+    idle: "روزي جاهزة — قل «يا روزي» أو Ctrl+Space",
+    connecting: "جارٍ إيقاظ روزي...",
+    live: "روزي تسمع وتشوف شاشتك مباشرةً",
+    paused: "متوقفة مؤقتاً — تحكمك أولاً",
     error: "خطأ في الاتصال",
     auto: "تلقائي",
     guide: "إرشاد فقط",
@@ -66,10 +66,10 @@ const I18N = {
     dismiss: "إغلاق",
   },
   en: {
-    placeholder: "Speak or type what you need... (Ctrl+D toggle)",
-    idle: "Ready — Ctrl+Space",
-    connecting: "Connecting to Gemini Live...",
-    live: "Live — watching & listening",
+    placeholder: "Say 'Hey Rosy' or type... (Ctrl+D toggle)",
+    idle: "Rosy ready — say 'Hey Rosy' or Ctrl+Space",
+    connecting: "Waking Rosy...",
+    live: "Rosy is live — watching & listening",
     paused: "Paused — you have control",
     error: "Connection error",
     auto: "Auto",
@@ -152,7 +152,7 @@ function updateStateUI(state, detail = "") {
 }
 
 function showTranscript(role, text) {
-  transcriptRole.textContent = role === "user" ? (settings.language === "en" ? "You" : "أنت") : "OpenDive";
+  transcriptRole.textContent = role === "user" ? (settings.language === "en" ? "You" : "أنت") : (settings.language === "en" ? "Rosy" : "روزي");
   transcriptRole.classList.toggle("user", role === "user");
   transcriptText.textContent = text;
   transcriptCard.classList.remove("hidden");
@@ -301,6 +301,13 @@ async function connectWS() {
         break;
       case "usage_notice":
         showUsageNotice(msg);
+        break;
+      case "wake_triggered":
+        window.opendive.showBar();
+        if (msg.command) {
+          showTranscript("user", msg.command);
+        }
+        statusText.textContent = settings.language === "en" ? "Rosy heard you!" : "هلا! روزي معك...";
         break;
     }
   };

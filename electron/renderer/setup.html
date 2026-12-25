@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>مرحباً بك في OpenDive</title>
+  <title>مرحباً بك في aboodi</title>
   <link rel="stylesheet" href="setup.css" />
 </head>
 <body>
   <div class="window-drag">
-    <span class="mini-brand">OpenDive</span>
+    <span class="mini-brand">aboodi · روزي</span>
     <button id="closeBtn" class="win-close" title="إغلاق">×</button>
   </div>
 
@@ -17,8 +17,8 @@
       <div class="orb-wrap">
         <div class="orb"></div>
       </div>
-      <h1 id="title">أهلاً بك في OpenDive</h1>
-      <p id="subtitle">أضف مفتاح Gemini API مرة واحدة فقط، وبعدها يعمل التطبيق فوراً تماماً مثل Skydive.</p>
+      <h1 id="title">أهلاً بك في aboodi</h1>
+      <p id="subtitle">أضف مفتاح Gemini API مرة واحدة، وبعدها نادِ «يا روزي» أو اضغط Ctrl+Space وتشتغل فوراً مثل Skydive!</p>
     </div>
 
     <div class="card">
@@ -60,30 +60,35 @@
       <div class="features-strip">
         <div class="feat">
           <span class="feat-dot"></span>
-          <span id="f1">فتح فوري بـ <code>Ctrl+Space</code></span>
+          <span id="f1">تشغيل بالصوت <code>يا روزي</code></span>
         </div>
         <div class="feat">
           <span class="feat-dot"></span>
-          <span id="f2">تبديل صوت/كتابة <code>Ctrl+D</code></span>
+          <span id="f2">فتح سريع <code>Ctrl+Space</code></span>
         </div>
         <div class="feat">
           <span class="feat-dot"></span>
-          <span id="f3">إيقاف طوارئ <code>Esc × 2</code></span>
+          <span id="f3">إيقاف فوري <code>Esc × 2</code></span>
         </div>
       </div>
 
       <label class="checkbox-row">
-        <input type="checkbox" id="autoStartCheck" checked />
-        <span id="autoStartLabel">الاتصال وبدء الاستماع تلقائياً بمجرد فتح البرنامج</span>
+        <input type="checkbox" id="wakeWordCheck" checked />
+        <span id="wakeWordLabel">تفعيل التشغيل بالصوت (نادِ «يا روزي» لتعمل تلقائياً)</span>
+      </label>
+
+      <label class="checkbox-row">
+        <input type="checkbox" id="autoStartCheck" />
+        <span id="autoStartLabel">بدء الاستماع المباشر فور فتح البرنامج</span>
       </label>
 
       <label class="checkbox-row">
         <input type="checkbox" id="launchOnBootCheck" />
-        <span id="launchOnBootLabel">تشغيل OpenDive تلقائياً مع بدء تشغيل Windows</span>
+        <span id="launchOnBootLabel">تشغيل aboodi تلقائياً مع بدء Windows</span>
       </label>
 
       <button id="launchBtn" class="btn-launch">
-        <span id="launchText">تحقق وابدأ OpenDive</span>
+        <span id="launchText">تحقق وابدأ مع روزي</span>
       </button>
     </div>
 

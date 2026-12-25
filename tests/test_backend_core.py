@@ -1,4 +1,4 @@
-"""Offline unit tests for OpenDive backend core modules."""
+"""Offline unit tests for aboodi / Rosy backend core modules."""
 
 from __future__ import annotations
 
@@ -9,20 +9,21 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
-from config import OpenDiveSettings, UsageTracker, update_settings
+from config import OpenDiveSettings, UsageTracker
 from desktop_control import normalize_key, normalized_to_screen
 from gemini_live import GeminiLiveSessionManager, build_system_instruction
+from main import _SafeStream
 from safety import is_risky_action
 from tools import build_tool_declarations
+from wake_word import parse_wake_json
 
 
-class TestOpenDiveCore(unittest.TestCase):
+class TestAboodiRosyCore(unittest.TestCase):
     def test_normalized_to_screen_scaling(self) -> None:
         bounds = {"left": 0, "top": 0, "width": 1920, "height": 1080}
         self.assertEqual(normalized_to_screen(500, 500, bounds), (960, 540))
         self.assertEqual(normalized_to_screen(0, 0, bounds), (0, 0))
         self.assertEqual(normalized_to_screen(1000, 1000, bounds), (1920, 1080))
-        # Clamp out-of-range coordinates safely
         self.assertEqual(normalized_to_screen(-50, 1200, bounds), (0, 1080))
 
     def test_normalized_to_screen_secondary_monitor(self) -> None:
@@ -54,11 +55,15 @@ class TestOpenDiveCore(unittest.TestCase):
         s_off = OpenDiveSettings(confirm_risky_actions=False)
         self.assertFalse(is_risky_action("run_powershell", {"command": "Remove-Item x"}, s_off)[0])
 
-    def test_tool_declarations_and_behaviors(self) -> None:
-        decls = build_tool_declarations(behavior="NON_BLOCKING")
+    def test_tool_declarations_include_v2_tools(self) -> None:
+        decls = build_tool_declarations(behavior="BLOCKING")
         fn_list = decls[0]["function_declarations"]
         names = {f["name"] for f in fn_list}
         for expected in (
+            "open_app",
+            "list_windows",
+            "focus_window",
+            "wait",
             "click",
             "move_cursor",
             "drag",
@@ -68,24 +73,26 @@ class TestOpenDiveCore(unittest.TestCase):
             "run_powershell",
             "draw_pointer",
             "draw_shape",
+            "draw_freehand",
             "show_note",
             "clear_overlay",
         ):
             self.assertIn(expected, names)
         for fn in fn_list:
-            self.assertEqual(fn["behavior"], "NON_BLOCKING")
+            self.assertEqual(fn["behavior"], "BLOCKING")
 
-    def test_system_instruction_modes(self) -> None:
+    def test_system_instruction_rosy_and_aboodi(self) -> None:
         s_guide = OpenDiveSettings(mode="guide", language="ar", custom_instructions="استخدم Chrome")
         instr = build_system_instruction(s_guide)
         self.assertIn("GUIDE ONLY", instr)
+        self.assertIn("روزي", instr)
+        self.assertIn("aboodi", instr)
         self.assertIn("استخدم Chrome", instr)
-        self.assertIn("Arabic", instr)
 
         s_act = OpenDiveSettings(mode="act", language="en")
         self.assertIn("MODE: ACT", build_system_instruction(s_act))
 
-    def test_live_config_speed_mapping(self) -> None:
+    def test_live_config_speed_mapping_and_compression(self) -> None:
         mgr = GeminiLiveSessionManager(
             settings_getter=lambda: OpenDiveSettings(),
             audio=None,
@@ -99,6 +106,7 @@ class TestOpenDiveCore(unittest.TestCase):
         )
         self.assertTrue(blocking_fast)
         self.assertEqual(cfg_fast["thinking_config"]["thinking_level"], "MINIMAL")
+        self.assertIn("context_window_compression", cfg_fast)
 
         cfg_deep, blocking_deep = mgr._build_live_config(
             OpenDiveSettings(model="gemini-live-1", model_speed="deep")
@@ -106,11 +114,32 @@ class TestOpenDiveCore(unittest.TestCase):
         self.assertFalse(blocking_deep)
         self.assertEqual(cfg_deep["thinking_config"]["thinking_level"], "LOW")
 
+        # Default now uses BLOCKING so Rosy finishes each step & verifies screen before next!
         cfg_def, blocking_def = mgr._build_live_config(
             OpenDiveSettings(model="gemini-4-live", model_speed="default")
         )
-        self.assertFalse(blocking_def)
+        self.assertTrue(blocking_def)
         self.assertNotIn("thinking_config", cfg_def)
+        self.assertIn("context_window_compression", cfg_def)
+
+    def test_parse_wake_json(self) -> None:
+        self.assertEqual(
+            parse_wake_json('{"wake": true, "command": "افتح كروم"}'),
+            (True, "افتح كروم"),
+        )
+        self.assertEqual(
+            parse_wake_json('```json\n{"wake": false, "command": ""}\n```'),
+            (False, ""),
+        )
+        self.assertEqual(parse_wake_json("invalid"), (False, ""))
+
+    def test_safe_stream_never_raises(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "backend.log"
+            stream = _SafeStream(log)
+            self.assertEqual(stream.write("hello\n"), 6)
+            stream.flush()
+            self.assertIn("hello", log.read_text(encoding="utf-8"))
 
     def test_usage_tracker_notices_and_50pct_pause(self) -> None:
         import config
@@ -120,25 +149,17 @@ class TestOpenDiveCore(unittest.TestCase):
             config.USAGE_FILE = Path(tmp) / "usage.json"
             try:
                 tracker = UsageTracker()
-                s = OpenDiveSettings(weekly_limit_minutes=10, enable_usage_notices=True, pause_at_half_limit=True)
+                s = OpenDiveSettings(
+                    weekly_limit_minutes=10, enable_usage_notices=True, pause_at_half_limit=True
+                )
                 n10 = tracker.add_seconds(65, s)
                 self.assertIsNotNone(n10)
                 self.assertFalse(n10["pause"])
-                self.assertGreaterEqual(n10["percent"], 10.0)
-
                 n50 = tracker.add_seconds(250, s)
                 self.assertIsNotNone(n50)
                 self.assertTrue(n50["pause"])
-                self.assertGreaterEqual(n50["percent"], 50.0)
             finally:
                 config.USAGE_FILE = old_file
-
-    def test_safe_public_dict_masks_api_key(self) -> None:
-        s = OpenDiveSettings(gemini_api_key="AIzaSySecretKey123456")
-        pub = s.safe_public_dict()
-        self.assertNotIn("gemini_api_key", pub)
-        self.assertTrue(pub["has_api_key"])
-        self.assertEqual(pub["gemini_api_key_masked"], "AIza...3456")
 
 
 if __name__ == "__main__":

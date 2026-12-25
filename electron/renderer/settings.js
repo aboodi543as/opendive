@@ -39,7 +39,9 @@ function populateSettings(s, usage, monitors, audioDevices) {
   el("voiceHotkeyInput").value = s.voice_toggle_hotkey || "Control+D";
   el("fpsSelect").value = String(s.capture_fps || 1);
   el("echoGuardCheck").checked = Boolean(s.echo_guard);
-  el("autoStartSessionCheck").checked = s.auto_start_session !== false;
+  el("wakeWordCheck").checked = s.wake_word_enabled !== false;
+  el("wakeSensitivityInput").value = String(s.wake_sensitivity ?? 0.06);
+  el("autoStartSessionCheck").checked = Boolean(s.auto_start_session);
   el("launchOnBootCheck").checked = Boolean(s.launch_on_boot);
   el("pauseOnUserCheck").checked = Boolean(s.pause_on_user_input);
   el("confirmRiskyCheck").checked = Boolean(s.confirm_risky_actions);
@@ -105,6 +107,8 @@ function saveSettings() {
     mic_device: el("micSelect").value === "" ? null : Number(el("micSelect").value),
     speaker_device: el("speakerSelect").value === "" ? null : Number(el("speakerSelect").value),
     echo_guard: el("echoGuardCheck").checked,
+    wake_word_enabled: el("wakeWordCheck").checked,
+    wake_sensitivity: Number(el("wakeSensitivityInput").value || 0.06),
     auto_start_session: el("autoStartSessionCheck").checked,
     launch_on_boot: el("launchOnBootCheck").checked,
     pause_on_user_input: el("pauseOnUserCheck").checked,
